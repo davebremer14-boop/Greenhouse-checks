@@ -6,23 +6,25 @@
  * (Extensions > Apps Script), replace appsscript.json with the one in this folder,
  * set TOKEN, run "authorize" once, then Deploy > New deployment > Web app
  * (Execute as: Me, Who has access: Anyone). Copy the /exec URL into config.js.
+ * After editing this code later: Deploy > Manage deployments > pencil > New version.
  *
  * Tabs created automatically: Daily, Troughs, Tanks, Crops, Spraying, Notes.
- * One record per date: re-syncing a day replaces its rows and its PDF
+ * A day can have several entries (Entry 1, 2, ...). Each entry is its own record:
+ * re-syncing an entry replaces only that entry's rows and PDF
  * (the old PDF goes to the Drive bin, recoverable for 30 days).
  * PDFs are filed in My Drive > Greenhouse checklists > yyyy-mm.
  */
 const TOKEN = 'change-me';                    // must match TOKEN in config.js
 const PDF_FOLDER_NAME = 'Greenhouse checklists';
-const SCRIPT_VERSION = 'gh-1';                // shown by doGet, to check which code is live
+const SCRIPT_VERSION = 'gh-2';                // shown by doGet, to check which code is live
 
 const TABS = {
-  Daily:    ['Date','Shift','Checked by','Air °C','Out of range','N/A parts','Alerts','Submitted','Last synced','PDF'],
-  Troughs:  ['Date','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],
-  Tanks:    ['Date','Tank','Level','Action','Follow-up'],
-  Crops:    ['Date','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],
-  Spraying: ['Date','Crop / trough','Product / reason','Rate','Applied time','Initials','WHP days','Earliest harvest'],
-  Notes:    ['Date','Cleaning done','Cleaning still required','Observed','Coming up']
+  Daily:    ['Date','Entry','Shift','Checked by','Air °C','Out of range','N/A parts','Alerts','Submitted','Last synced','PDF'],
+  Troughs:  ['Date','Entry','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],
+  Tanks:    ['Date','Entry','Tank','Level','Action','Follow-up'],
+  Crops:    ['Date','Entry','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],
+  Spraying: ['Date','Entry','Crop / trough','Product / reason','Rate','Applied time','Initials','WHP days','Earliest harvest'],
+  Notes:    ['Date','Entry','Cleaning done','Cleaning still required','Observed','Coming up']
 };
 const PART_NAMES = { troughs: 'Trough readings', tanks: 'Tank levels', crops: 'Crop counts', sprays: 'Spraying', clean: 'Cleaning', notes: 'General comments' };
 
@@ -34,6 +36,7 @@ function doPost(e) {
     if (p.token !== TOKEN) return out_({ ok: false, error: 'bad token' });
     const r = p.record;
     if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date))) return out_({ ok: false, error: 'bad record' });
+    r.n = Math.max(1, parseInt(r.n, 10) || 1);   // older app versions send no entry number
     const lock = LockService.getScriptLock();
     lock.waitLock(25000);
     let pdfUrl = '', pdfError = '';
@@ -56,6 +59,11 @@ function sheet_(name) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   let sh = ss.getSheetByName(name);
   if (!sh) sh = ss.insertSheet(name);
+  // Tabs made by the first version have no Entry column: add it and mark existing rows as entry 1.
+  if (sh.getLastRow() >= 1 && sh.getRange(1, 1).getValue() === 'Date' && sh.getRange(1, 2).getValue() !== 'Entry') {
+    sh.insertColumnAfter(1);
+    if (sh.getLastRow() > 1) sh.getRange(2, 2, sh.getLastRow() - 1, 1).setValue(1);
+  }
   const head = sh.getRange(1, 1, 1, headers.length);
   if (head.getValues()[0].join('|') !== headers.join('|')) {
     head.setValues([headers]).setFontWeight('bold').setBackground('#17705f').setFontColor('#ffffff');
@@ -69,11 +77,13 @@ function key_(v) {
   return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(v);
 }
 
-function removeRows_(sh, date) {
+function removeRows_(sh, date, n) {
   const last = sh.getLastRow();
   if (last < 2) return;
-  const ids = sh.getRange(2, 1, last - 1, 1).getValues();
-  for (let i = ids.length - 1; i >= 0; i--) if (key_(ids[i][0]) === date) sh.deleteRow(i + 2);
+  const ids = sh.getRange(2, 1, last - 1, 2).getValues();
+  for (let i = ids.length - 1; i >= 0; i--) {
+    if (key_(ids[i][0]) === date && String(ids[i][1] || 1) === String(n)) sh.deleteRow(i + 2);
+  }
 }
 
 /** Text that starts like a formula is stored as plain text. */
@@ -84,30 +94,31 @@ function cell_(v) {
   return /^[=+@]/.test(s) ? "'" + s : s;
 }
 
-function write_(name, date, rows) {
+function write_(name, r, rows) {
   const sh = sheet_(name);
-  removeRows_(sh, date);
+  removeRows_(sh, r.date, r.n);
   if (!rows.length) return;
   const width = TABS[name].length;
+  const full = rows.map(row => [r.date, r.n].concat(row));
   const start = sh.getLastRow() + 1;
-  sh.getRange(start, 1, rows.length, width).setValues(rows.map(r => r.map((c, i) => (i === width - 1 && String(c).indexOf('=HYPERLINK(') === 0) ? c : cell_(c))));
+  sh.getRange(start, 1, full.length, width).setValues(full.map(x => x.map((c, i) => (i === width - 1 && String(c).indexOf('=HYPERLINK(') === 0) ? c : cell_(c))));
   const last = sh.getLastRow();
-  if (last > 2) sh.getRange(2, 1, last - 1, width).sort({ column: 1, ascending: true });
+  if (last > 2) sh.getRange(2, 1, last - 1, width).sort([{ column: 1, ascending: true }, { column: 2, ascending: true }]);
 }
 
 function upsert_(r, pdfUrl) {
-  const d = r.date, na = r.na || [];
+  const na = r.na || [];
   const link = pdfUrl ? '=HYPERLINK("' + pdfUrl + '","Open PDF")' : '';
-  write_('Daily', d, [[d, r.shift, r.by, r.air, (r.alerts || []).length, na.map(k => PART_NAMES[k] || k).join(', '),
+  write_('Daily', r, [[r.shift, r.by, r.air, (r.alerts || []).length, na.map(k => PART_NAMES[k] || k).join(', '),
     (r.alerts || []).join('\n'), r.submittedAt ? new Date(r.submittedAt) : '', new Date(), link]]);
-  write_('Troughs', d, na.indexOf('troughs') >= 0 ? [] : (r.troughs || []).map(t =>
-    [d, t.name, t.ph, t.ec, t.wt, t.readAt, t.adj, t.rph, t.rec, t.recheckAt]));
-  write_('Tanks', d, na.indexOf('tanks') >= 0 ? [] : (r.tanks || []).map(t => [d, t.name, t.lvl, t.act, t.low]));
-  write_('Crops', d, na.indexOf('crops') >= 0 ? [] : (r.crops || []).map(c => [d, c.crop, c.loc, c.seeds, c.trans, c.harv]));
-  write_('Spraying', d, na.indexOf('sprays') >= 0 ? [] : (r.sprays || []).map(s =>
-    [d, s.crop, s.prod, s.rate, s.time, s.init, s.whp, s.earliest]));
+  write_('Troughs', r, na.indexOf('troughs') >= 0 ? [] : (r.troughs || []).map(t =>
+    [t.name, t.ph, t.ec, t.wt, t.readAt, t.adj, t.rph, t.rec, t.recheckAt]));
+  write_('Tanks', r, na.indexOf('tanks') >= 0 ? [] : (r.tanks || []).map(t => [t.name, t.lvl, t.act, t.low]));
+  write_('Crops', r, na.indexOf('crops') >= 0 ? [] : (r.crops || []).map(c => [c.crop, c.loc, c.seeds, c.trans, c.harv]));
+  write_('Spraying', r, na.indexOf('sprays') >= 0 ? [] : (r.sprays || []).map(s =>
+    [s.crop, s.prod, s.rate, s.time, s.init, s.whp, s.earliest]));
   const c = r.clean || {}, n = r.notes || {};
-  write_('Notes', d, [[d,
+  write_('Notes', r, [[
     na.indexOf('clean') >= 0 ? 'N/A' : c.done, na.indexOf('clean') >= 0 ? '' : c.todo,
     na.indexOf('notes') >= 0 ? 'N/A' : n.obs, na.indexOf('notes') >= 0 ? '' : n.next]]);
 }
@@ -131,7 +142,7 @@ function pdfRoot_() {
 }
 
 function savePdf_(r) {
-  const name = String(r.pdfName || ('IOH_Daily_' + r.date + '.pdf')).replace(/[\\/:*?"<>|]+/g, '');
+  const name = String(r.pdfName || ('IOH_Daily_' + r.date + '_E' + r.n + '.pdf')).replace(/[\\/:*?"<>|]+/g, '');
   const folder = folder_(pdfRoot_(), r.date.slice(0, 7));
   const blob = Utilities.newBlob(pdfHtml_(r), 'text/html', 'day.html').getAs('application/pdf').setName(name);
   const old = [];
@@ -166,7 +177,7 @@ function pdfHtml_(r) {
     '.alert{color:#c4361d;font-weight:bold;margin:2pt 0}.foot{color:#50645d;font-size:8pt;margin-top:14pt}' +
     '</style></head><body>' +
     '<div class="org">INDIAN OCEAN HYDROPONICS / COCOS</div><h1>Daily greenhouse checklist</h1>' +
-    table_(['Date', 'Time / shift', 'Checked by', 'Air at crop height (°C)'], [[dateText, r.shift, r.by, r.air]]) +
+    table_(['Date', 'Entry', 'Time / shift', 'Checked by', 'Air at crop height (°C)'], [[dateText, r.n, r.shift, r.by, r.air]]) +
     (r.alerts || []).map(a => '<p class="alert">' + h_(a) + '</p>').join('') +
     part('troughs', 'Trough readings & adjustments', table_(
       ['Trough', 'pH', 'EC (mS/cm)', 'Water (°C)', 'Read at', 'Adjustment / amount', 'Recheck pH', 'Recheck EC', 'Rechecked at'],

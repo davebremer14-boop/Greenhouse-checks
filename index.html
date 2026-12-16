@@ -99,6 +99,10 @@ h2.v{font-size:24px;margin:0 0 6px}
 .lede{color:var(--muted);margin:0 0 14px;max-width:70ch}
 .set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:10px;max-width:640px}
 [hidden]{display:none!important}
+.entries{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}
+.entries button{min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:600 14px Archivo,sans-serif;cursor:pointer}
+.entries button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+.entries small{font-weight:400;opacity:.8;margin-left:4px}
 #splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:var(--teal);color:#fff;text-align:center;cursor:pointer;transition:opacity .5s}
 #splash img{width:auto;max-width:min(86vw,400px);max-height:62vh;border-radius:18px;box-shadow:0 12px 40px #00000055}
 #splash small{font-weight:600;opacity:.85}
@@ -134,7 +138,7 @@ h2.v{font-size:24px;margin:0 0 6px}
 </div></header>
 
 <main class="wrap">
-<div id="v-today"><form id="form" autocomplete="off"></form></div>
+<div id="v-today"><div class="entries" id="entries"></div><form id="form" autocomplete="off"></form></div>
 <div id="v-hist" hidden>
 <h2 class="v">Past days</h2>
 <p class="lede">Tap a day to open, correct and re-sync it.<span id="sampleNote"> The first two days are sample entries.</span></p>
@@ -146,7 +150,7 @@ h2.v{font-size:24px;margin:0 0 6px}
 </div>
 <div id="v-sheet" hidden>
 <h2 class="v">What lands in Google Drive</h2>
-<p class="lede">Each submitted day writes rows to a Google Sheet called “Greenhouse daily”, one tab per part of the checklist, and files a PDF of the page in Drive under <b>Greenhouse checklists / year-month</b>. Re-syncing a corrected day replaces its rows and PDF.</p>
+<p class="lede">Each submitted check writes rows to a Google Sheet called “Greenhouse daily”, one tab per part of the checklist, and files a PDF of the page in Drive under <b>Greenhouse checklists / year-month</b>. A day can have several entries; each is kept separately, and re-syncing a corrected entry replaces only that entry's rows and PDF.</p>
 <div class="stabs" id="stabs"></div>
 <div class="scroll" id="stable"></div>
 <p class="foot" id="pdfname"></p>
@@ -179,12 +183,13 @@ const TANKS=[['A','Nutrient Part A'],['B','Nutrient Part B'],['W','Water supply'
 const PARTS=[['troughs','Trough readings & adjustments'],['tanks','Nutrient & water tank levels'],['crops','Crop counts'],['sprays','Spraying'],['clean','Cleaning'],['notes','General comments']];
 const crop=()=>({crop:'',loc:'',seeds:'',trans:'',harv:''});
 const spray=()=>({crop:'',prod:'',rate:'',time:'',init:'',whp:''});
-const blank=date=>({date,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
+const key=(date,n)=>`${date}#${n}`;
+const blank=(date,n=1)=>({date,n,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
 
 function seed(){
   const S={days:{},settings:{phLo:5.5,phHi:6.5,ecLo:1.2,ecHi:2.4,tankLow:25},online:true,sample:!LIVE};
   if(LIVE)return S;
-  const mk=(n,o)=>{const d=blank(addDays(TODAY,-n));Object.assign(d,o);d.status='synced';d.updated=d.syncedAt=new Date(Date.now()-n*864e5).toISOString();S.days[d.date]=d};
+  const mk=(n,o)=>{const d=blank(addDays(TODAY,-n));Object.assign(d,o);d.status='synced';d.updated=d.syncedAt=new Date(Date.now()-n*864e5).toISOString();S.days[key(d.date,1)]=d};
   const T=(ph,ec,wt)=>ph.map((p,i)=>({ph:String(p),ec:String(ec[i]),wt:String(wt[i]),adj:'',rph:'',rec:'',rt:''}));
   const at=(n,h,m)=>{const d=parse(addDays(TODAY,-n));d.setHours(h,m);return d.toISOString()};
   const t1=T([5.9,6.1,6.0,6.8,5.8,6.0],[1.8,1.9,1.7,2.0,1.6,1.8],[24.5,24.8,25.1,25.0,24.6,24.9]);
@@ -205,11 +210,20 @@ function seed(){
     notes:{obs:'T3 tip burn no worse',next:'Part A delivery expected Monday'}});
   return S;
 }
-function migrate(s){Object.values(s.days).forEach(d=>d.troughs.forEach(t=>{if(!('rph' in t)){const[a='',b='',c='']=String(t.re||'').split('/').map(x=>x.trim());const m=c.match(/^(\d{1,2}):(\d{2})$/);let rt='';if(m){const x=parse(d.date);x.setHours(+m[1],+m[2]);rt=x.toISOString()}Object.assign(t,{rph:a,rec:b,rt});delete t.re}}));return s}
+function migrate(s){const out={};Object.values(s.days).forEach(d=>{d.n=d.n||1;d.troughs.forEach(t=>{if(!('rph' in t)){const[a='',b='',c='']=String(t.re||'').split('/').map(x=>x.trim());const m=c.match(/^(\d{1,2}):(\d{2})$/);let rt='';if(m){const x=parse(d.date);x.setHours(+m[1],+m[2]);rt=x.toISOString()}Object.assign(t,{rph:a,rec:b,rt});delete t.re}});out[key(d.date,d.n)]=d});s.days=out;return s}
 function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.days){if(LIVE&&s.sample){const f=seed();f.settings=s.settings||f.settings;return f}return migrate(s)}}catch(e){}return seed()}
-let S=load(),cur=TODAY,view='today',stab='Daily';
+let S=load(),cur=TODAY,curN=1,view='today',stab='Daily';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const day=()=>S.days[cur]||(S.days[cur]=blank(cur));
+const day=()=>S.days[key(cur,curN)]||(S.days[key(cur,curN)]=blank(cur,curN));
+const ents=date=>Object.values(S.days).filter(x=>x.date===date).sort((a,b)=>a.n-b.n);
+const lastN=date=>{const e=ents(date).filter(x=>x.updated);return e.length?e[e.length-1].n:1};
+const byDate=(a,b)=>a.date.localeCompare(b.date)||a.n-b.n;
+function renderEntries(){
+  const d=day(),list=ents(cur).filter(x=>x.updated||x.n===curN);
+  const lab={draft:'draft',edited:'edited',queued:'waiting',synced:'synced'};
+  $('#entries').innerHTML=list.map(x=>`<button type="button" data-entry="${x.n}" aria-pressed="${x.n===curN}">Entry ${x.n}${x.shift?' · '+esc(x.shift):''}<small>${x.updated?lab[x.status]||'':'new'}</small></button>`).join('')+
+    (d.updated?'<button type="button" data-act="new-entry">+ Another check this day</button>':'');
+}
 const getP=(o,p)=>p.split('.').reduce((x,k)=>x?.[k],o);
 const setP=(o,p,v)=>{const k=p.split('.');const last=k.pop();k.reduce((x,j)=>x[j],o)[last]=v};
 
@@ -286,18 +300,19 @@ function paintStatus(){
   $('#dpick').value=cur;
   $('#sbtn').textContent=d.status==='synced'?'Synced':d.status==='edited'?'Re-sync changes':'Submit & sync';
   $('#sbtn').disabled=d.status==='synced'||d.status==='queued';
+  if(view==='today')renderEntries();
 }
 function touch(){const d=day();d.updated=new Date().toISOString();if(d.status==='synced'||d.status==='queued')d.status='edited';save()}
 const online=()=>LIVE?navigator.onLine:S.online;
 const ehDate=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
 function payload(d){
-  return{date:d.date,shift:d.shift,by:d.by.trim(),air:d.air,na:Object.keys(d.na).filter(k=>d.na[k]),alerts:flags(d).map(x=>x.m),
+  return{date:d.date,n:d.n||1,shift:d.shift,by:d.by.trim(),air:d.air,na:Object.keys(d.na).filter(k=>d.na[k]),alerts:flags(d).map(x=>x.m),
     troughs:d.troughs.map((t,i)=>({name:'T'+(i+1),ph:t.ph,ec:t.ec,wt:t.wt,readAt:hm(t.pt),adj:t.adj,rph:t.rph,rec:t.rec,recheckAt:hm(t.rt)})),
     tanks:TANKS.map(([k,n])=>({name:n,lvl:d.tanks[k].lvl,act:d.tanks[k].act,low:d.tanks[k].low})),
     crops:d.crops.filter(c=>c.crop.trim()),
     sprays:d.sprays.filter(s=>s.prod.trim()).map(s=>({...s,earliest:ehDate(d,s)})),
     clean:d.clean,notes:d.notes,submittedAt:d.submittedAt||new Date().toISOString(),
-    pdfName:`IOH_Daily_${d.date}_${(d.by||'unsigned').replace(/[^A-Za-z]+/g,'')}.pdf`};
+    pdfName:`IOH_Daily_${d.date}_E${d.n||1}_${(d.by||'unsigned').replace(/[^A-Za-z]+/g,'')}.pdf`};
 }
 async function trySync(){
   if(LIVE){
@@ -331,22 +346,24 @@ document.addEventListener('change',e=>{
   const t=e.target;
   if(t.dataset.na){const d=day();d.na[t.dataset.na]=t.checked;t.closest('.sec').classList.toggle('is-na',t.checked);touch();live()}
   if(t.id==='offline'){S.online=!t.checked;save();trySync()}
-  if(t.id==='dpick'&&t.value){cur=t.value;go('today')}
+  if(t.id==='dpick'&&t.value){cur=t.value;curN=lastN(cur);go('today')}
 });
 document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-act],[data-tab],[data-open],[data-st]');if(!b)return;
-  const d=day(),a=b.dataset.act,i=+b.dataset.i;
+  const b=e.target.closest('[data-act],[data-tab],[data-open],[data-st],[data-entry]');if(!b)return;
   if(b.dataset.tab)return go(b.dataset.tab);
-  if(b.dataset.open){cur=b.dataset.open;return go('today')}
+  if(b.dataset.open){const[dt,n]=b.dataset.open.split('#');cur=dt;curN=+n||1;return go('today')}
+  if(b.dataset.entry){curN=+b.dataset.entry;$('#miss').textContent='';return go('today')}
   if(b.dataset.st){stab=b.dataset.st;return renderSheet()}
-  if(a==='prev'||a==='next'){cur=addDays(cur,a==='prev'?-1:1);return go(view==='today'?'today':view)}
-  if(a==='today'){cur=TODAY;return go('today')}
+  const d=day(),a=b.dataset.act,i=+b.dataset.i;
+  if(a==='new-entry'){curN=Math.max(0,...ents(cur).map(x=>x.n))+1;day();$('#miss').textContent='';return go('today')}
+  if(a==='prev'||a==='next'){cur=addDays(cur,a==='prev'?-1:1);curN=lastN(cur);return go(view==='today'?'today':view)}
+  if(a==='today'){cur=TODAY;curN=lastN(cur);return go('today')}
   if(a==='add-crop'){d.crops.push(crop());touch();renderForm()}
   if(a==='del-crop'){d.crops.splice(i,1);if(!d.crops.length)d.crops.push(crop());touch();renderForm()}
   if(a==='add-spray'){d.sprays.push(spray());touch();renderForm()}
   if(a==='del-spray'){d.sprays.splice(i,1);if(!d.sprays.length)d.sprays.push(spray());touch();renderForm()}
   if(a==='copy-crops'){
-    const prev=Object.values(S.days).filter(x=>x.date<cur&&x.crops.some(c=>c.crop)).sort((x,y)=>y.date.localeCompare(x.date))[0];
+    const prev=Object.values(S.days).filter(x=>(x.date<cur||(x.date===cur&&x.n<curN))&&x.crops.some(c=>c.crop)).sort((x,y)=>byDate(y,x))[0];
     if(!prev){$('#miss').textContent='No earlier day with crops to copy.';return}
     d.crops=prev.crops.filter(c=>c.crop).map(c=>({...crop(),crop:c.crop,loc:c.loc}));touch();renderForm();
   }
@@ -355,7 +372,7 @@ document.addEventListener('click',e=>{
     if(m.length){$('#miss').textContent='Still to do: '+m.join(', ')+'. Fill in or mark N/A.';return}
     $('#miss').textContent='';d.status='queued';d.err='';d.submittedAt=new Date().toISOString();if(!d.updated)d.updated=d.submittedAt;save();trySync();
   }
-  if(a==='reset'){S=seed();save();cur=TODAY;$('#offline').checked=false;go('hist')}
+  if(a==='reset'){S=seed();save();cur=TODAY;curN=1;$('#offline').checked=false;go('hist')}
 });
 
 function go(v){view=v;show(v)}
@@ -368,30 +385,30 @@ function show(v){
   paintStatus();
 }
 function renderHist(){
-  const ds=Object.values(S.days).filter(d=>d.updated).sort((a,b)=>b.date.localeCompare(a.date));
+  const ds=Object.values(S.days).filter(d=>d.updated).sort((a,b)=>byDate(b,a));
   const lab={draft:'Draft',edited:'Edited, not synced',queued:'Waiting to sync',synced:'Synced'};
-  $('#hlist').innerHTML=ds.length?ds.map(d=>{const n=flags(d).length;return `<li><button data-open="${esc(d.date)}"><b>${esc(nice(d.date))}</b><small>${esc(lab[d.status]||'')}</small><small>${esc(d.shift||'No shift')} · ${esc(d.by||'Not signed')}</small>${n?`<small class="fl">${n} reading${n>1?'s':''} out of range</small>`:'<small>All readings in range</small>'}</button></li>`}).join(''):'<li>No days recorded yet.</li>';
+  $('#hlist').innerHTML=ds.length?ds.map(d=>{const n=flags(d).length;return `<li><button data-open="${esc(key(d.date,d.n))}"><b>${esc(nice(d.date))}${ents(d.date).filter(x=>x.updated).length>1?' · Entry '+d.n:''}</b><small>${esc(lab[d.status]||'')}</small><small>${esc(d.shift||'No shift')} · ${esc(d.by||'Not signed')}</small>${n?`<small class="fl">${n} reading${n>1?'s':''} out of range</small>`:'<small>All readings in range</small>'}</button></li>`}).join(''):'<li>No days recorded yet.</li>';
   const s=S.settings;
   $('#sets').innerHTML=[['phLo','pH low'],['phHi','pH high'],['ecLo','EC low (mS/cm)'],['ecHi','EC high (mS/cm)'],['tankLow','Tank low (%)']].map(([k,l])=>`<label><span>${l}</span><input data-s="${k}" inputmode="decimal" value="${esc(s[k])}"></label>`).join('')+'<p class="foot" style="grid-column:1/-1;margin:0">Sample targets; set your own.</p>';
 }
 function sheets(){
-  const ds=Object.values(S.days).filter(d=>d.updated).sort((a,b)=>a.date.localeCompare(b.date));
+  const ds=Object.values(S.days).filter(d=>d.updated).sort(byDate);
   const st=d=>({draft:'Draft (not sent)',edited:'Edited (not sent)',queued:'Queued',synced:'Synced'})[d.status];
   const whp=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
   return{
-    Daily:[['Date','Shift','Checked by','Air °C','Out of range','N/A parts','Status'],...ds.map(d=>[d.date,d.shift,d.by,d.air,flags(d).length,Object.keys(d.na).filter(k=>d.na[k]).join(', '),st(d)])],
-    Troughs:[['Date','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],...ds.flatMap(d=>d.na.troughs?[]:d.troughs.map((t,i)=>[d.date,'T'+(i+1),t.ph,t.ec,t.wt,hm(t.pt),t.adj,t.rph,t.rec,hm(t.rt)]))],
-    Tanks:[['Date','Tank','Level','Action','Follow-up'],...ds.flatMap(d=>d.na.tanks?[]:TANKS.map(([k,n])=>[d.date,n,d.tanks[k].lvl,d.tanks[k].act,d.tanks[k].low]))],
-    Crops:[['Date','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],...ds.flatMap(d=>d.na.crops?[]:d.crops.filter(c=>c.crop).map(c=>[d.date,c.crop,c.loc,c.seeds,c.trans,c.harv]))],
-    Spraying:[['Date','Crop / trough','Product / reason','Rate','Time','Initials','WHP days','Earliest harvest'],...ds.flatMap(d=>d.na.sprays?[]:d.sprays.filter(s=>s.prod).map(s=>[d.date,s.crop,s.prod,s.rate,s.time,s.init,s.whp,whp(d,s)]))],
-    Notes:[['Date','Cleaning done','Cleaning still required','Observed','Coming up'],...ds.map(d=>[d.date,d.na.clean?'N/A':d.clean.done,d.na.clean?'':d.clean.todo,d.na.notes?'N/A':d.notes.obs,d.na.notes?'':d.notes.next])]
+    Daily:[['Date','Entry','Shift','Checked by','Air °C','Out of range','N/A parts','Status'],...ds.map(d=>[d.date,d.n,d.shift,d.by,d.air,flags(d).length,Object.keys(d.na).filter(k=>d.na[k]).join(', '),st(d)])],
+    Troughs:[['Date','Entry','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],...ds.flatMap(d=>d.na.troughs?[]:d.troughs.map((t,i)=>[d.date,d.n,'T'+(i+1),t.ph,t.ec,t.wt,hm(t.pt),t.adj,t.rph,t.rec,hm(t.rt)]))],
+    Tanks:[['Date','Entry','Tank','Level','Action','Follow-up'],...ds.flatMap(d=>d.na.tanks?[]:TANKS.map(([k,n])=>[d.date,d.n,n,d.tanks[k].lvl,d.tanks[k].act,d.tanks[k].low]))],
+    Crops:[['Date','Entry','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],...ds.flatMap(d=>d.na.crops?[]:d.crops.filter(c=>c.crop).map(c=>[d.date,d.n,c.crop,c.loc,c.seeds,c.trans,c.harv]))],
+    Spraying:[['Date','Entry','Crop / trough','Product / reason','Rate','Time','Initials','WHP days','Earliest harvest'],...ds.flatMap(d=>d.na.sprays?[]:d.sprays.filter(s=>s.prod).map(s=>[d.date,d.n,s.crop,s.prod,s.rate,s.time,s.init,s.whp,whp(d,s)]))],
+    Notes:[['Date','Entry','Cleaning done','Cleaning still required','Observed','Coming up'],...ds.map(d=>[d.date,d.n,d.na.clean?'N/A':d.clean.done,d.na.clean?'':d.clean.todo,d.na.notes?'N/A':d.notes.obs,d.na.notes?'':d.notes.next])]
   };
 }
 function renderSheet(){
   const all=sheets(),rows=all[stab];
   $('#stabs').innerHTML=Object.keys(all).map(k=>`<button data-st="${k}" aria-pressed="${k===stab}">${k} (${all[k].length-1})</button>`).join('');
   $('#stable').innerHTML=`<table><thead><tr>${rows[0].map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${rows[0].length}">No rows yet</td></tr>`}</tbody></table>`;
-  const d=S.days[cur];
+  const d=S.days[key(cur,curN)];
   $('#pdfname').textContent=d&&d.updated?`PDF for the selected day: Greenhouse checklists / ${cur.slice(0,7)} / ${payload(d).pdfName}`:'';
   const a=$('#pdflink');a.hidden=!(d&&d.pdfUrl&&d.status==='synced');if(!a.hidden)a.href=d.pdfUrl;
 }
@@ -405,7 +422,7 @@ addEventListener('online',()=>trySync());
 addEventListener('offline',()=>paintStatus());
 setInterval(()=>{if(Object.values(S.days).some(d=>d.status==='queued'))trySync()},60000);
 if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-go('today');trySync();
+curN=lastN(cur);go('today');trySync();
 }
 </script>
 </body>
