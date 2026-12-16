@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Daily greenhouse checklist</title>
+<meta name="theme-color" content="#17705f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -112,7 +115,7 @@ h2.v{font-size:24px;margin:0 0 6px}
 <h1>Daily greenhouse checklist</h1>
 <button id="start">Start today's check</button>
 </div>
-<div class="proto"><div class="wrap"><span>Prototype: data stays in this browser and syncing is simulated.</span><label><input type="checkbox" id="offline"> Simulate no signal</label></div></div>
+<div class="proto" id="proto"><div class="wrap"><span>Prototype: data stays in this browser and syncing is simulated.</span><label><input type="checkbox" id="offline"> Simulate no signal</label></div></div>
 <header class="band"><div class="wrap">
 <small>Indian Ocean Hydroponics / Cocos</small>
 <h1>Daily greenhouse checklist</h1>
@@ -134,12 +137,12 @@ h2.v{font-size:24px;margin:0 0 6px}
 <div id="v-today"><form id="form" autocomplete="off"></form></div>
 <div id="v-hist" hidden>
 <h2 class="v">Past days</h2>
-<p class="lede">Tap a day to open, correct and re-sync it. The first two days are sample entries.</p>
+<p class="lede">Tap a day to open, correct and re-sync it.<span id="sampleNote"> The first two days are sample entries.</span></p>
 <ul class="list" id="hlist"></ul>
 <h2 class="v" style="margin-top:28px">Targets</h2>
 <p class="lede">Readings outside these ranges are highlighted on the checklist.</p>
 <div class="set" id="sets"></div>
-<div class="acts"><button class="btn" data-act="reset">Reset sample data</button></div>
+<div class="acts" id="resetRow"><button class="btn" data-act="reset">Reset sample data</button></div>
 </div>
 <div id="v-sheet" hidden>
 <h2 class="v">What lands in Google Drive</h2>
@@ -147,6 +150,7 @@ h2.v{font-size:24px;margin:0 0 6px}
 <div class="stabs" id="stabs"></div>
 <div class="scroll" id="stable"></div>
 <p class="foot" id="pdfname"></p>
+<p class="foot"><a id="pdflink" target="_blank" rel="noopener" hidden>Open this day's PDF in Drive</a></p>
 </div>
 </main>
 
@@ -156,8 +160,11 @@ h2.v{font-size:24px;margin:0 0 6px}
 <p class="miss" id="miss" role="status"></p>
 </div></div>
 
+<script src="config.js"></script>
 <script>
 {
+const CFG=window.GH_CONFIG||{},LIVE=!!CFG.SCRIPT_URL;
+let syncing=false;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -175,7 +182,8 @@ const spray=()=>({crop:'',prod:'',rate:'',time:'',init:'',whp:''});
 const blank=date=>({date,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
 
 function seed(){
-  const S={days:{},settings:{phLo:5.5,phHi:6.5,ecLo:1.2,ecHi:2.4,tankLow:25},online:true};
+  const S={days:{},settings:{phLo:5.5,phHi:6.5,ecLo:1.2,ecHi:2.4,tankLow:25},online:true,sample:!LIVE};
+  if(LIVE)return S;
   const mk=(n,o)=>{const d=blank(addDays(TODAY,-n));Object.assign(d,o);d.status='synced';d.updated=d.syncedAt=new Date(Date.now()-n*864e5).toISOString();S.days[d.date]=d};
   const T=(ph,ec,wt)=>ph.map((p,i)=>({ph:String(p),ec:String(ec[i]),wt:String(wt[i]),adj:'',rph:'',rec:'',rt:''}));
   const at=(n,h,m)=>{const d=parse(addDays(TODAY,-n));d.setHours(h,m);return d.toISOString()};
@@ -198,7 +206,7 @@ function seed(){
   return S;
 }
 function migrate(s){Object.values(s.days).forEach(d=>d.troughs.forEach(t=>{if(!('rph' in t)){const[a='',b='',c='']=String(t.re||'').split('/').map(x=>x.trim());const m=c.match(/^(\d{1,2}):(\d{2})$/);let rt='';if(m){const x=parse(d.date);x.setHours(+m[1],+m[2]);rt=x.toISOString()}Object.assign(t,{rph:a,rec:b,rt});delete t.re}}));return s}
-function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.days)return migrate(s)}catch(e){}return seed()}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.days){if(LIVE&&s.sample){const f=seed();f.settings=s.settings||f.settings;return f}return migrate(s)}}catch(e){}return seed()}
 let S=load(),cur=TODAY,view='today',stab='Daily';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const day=()=>S.days[cur]||(S.days[cur]=blank(cur));
@@ -272,7 +280,7 @@ function live(){
 }
 function paintStatus(){
   const d=day(),p=$('#pill');
-  const st={draft:['Draft, saved on this device','dr'],edited:['Edited since last sync','e'],queued:[S.online?'Syncing…':'Waiting for signal to sync','q'],synced:[`Synced to Drive ${hm(d.syncedAt)}`,'']}[d.status]||['',''];
+  const st={draft:['Draft, saved on this device','dr'],edited:['Edited since last sync','e'],queued:[!online()?'Waiting for signal to sync':d.err?'Sync failed, retrying':'Syncing…','q'],synced:[d.err?'Synced, but PDF not saved':`Synced to Drive ${hm(d.syncedAt)}`,'']}[d.status]||['',''];
   p.textContent=d.updated||d.status!=='draft'?st[0]:'Not started';p.className='pill '+st[1];
   $('#dlabel').textContent=cur===TODAY?`Today, ${nice(cur)}`:nice(cur);
   $('#dpick').value=cur;
@@ -280,7 +288,35 @@ function paintStatus(){
   $('#sbtn').disabled=d.status==='synced'||d.status==='queued';
 }
 function touch(){const d=day();d.updated=new Date().toISOString();if(d.status==='synced'||d.status==='queued')d.status='edited';save()}
-function trySync(){
+const online=()=>LIVE?navigator.onLine:S.online;
+const ehDate=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
+function payload(d){
+  return{date:d.date,shift:d.shift,by:d.by.trim(),air:d.air,na:Object.keys(d.na).filter(k=>d.na[k]),alerts:flags(d).map(x=>x.m),
+    troughs:d.troughs.map((t,i)=>({name:'T'+(i+1),ph:t.ph,ec:t.ec,wt:t.wt,readAt:hm(t.pt),adj:t.adj,rph:t.rph,rec:t.rec,recheckAt:hm(t.rt)})),
+    tanks:TANKS.map(([k,n])=>({name:n,lvl:d.tanks[k].lvl,act:d.tanks[k].act,low:d.tanks[k].low})),
+    crops:d.crops.filter(c=>c.crop.trim()),
+    sprays:d.sprays.filter(s=>s.prod.trim()).map(s=>({...s,earliest:ehDate(d,s)})),
+    clean:d.clean,notes:d.notes,submittedAt:d.submittedAt||new Date().toISOString(),
+    pdfName:`IOH_Daily_${d.date}_${(d.by||'unsigned').replace(/[^A-Za-z]+/g,'')}.pdf`};
+}
+async function trySync(){
+  if(LIVE){
+    if(syncing||!navigator.onLine)return paintStatus();
+    const q=Object.values(S.days).filter(d=>d.status==='queued');
+    if(!q.length)return paintStatus();
+    syncing=true;paintStatus();
+    for(const d of q){
+      try{
+        const res=await fetch(CFG.SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:CFG.TOKEN,record:payload(d)})});
+        const j=await res.json();
+        if(!j.ok)throw new Error(j.error||'rejected');
+        if(d.status==='queued'){d.status='synced';d.syncedAt=new Date().toISOString();d.pdfUrl=/^https:\/\//.test(j.pdfUrl||'')?j.pdfUrl:'';d.err=j.pdfError?'PDF not saved: '+j.pdfError:''}
+      }catch(e){d.err=String(e&&e.message||e)}
+      save();
+    }
+    syncing=false;paintStatus();if(view!=='today')show(view);
+    return;
+  }
   if(!S.online)return paintStatus();
   Object.values(S.days).filter(d=>d.status==='queued').forEach(d=>setTimeout(()=>{if(d.status!=='queued'||!S.online)return;d.status='synced';d.syncedAt=new Date().toISOString();save();if(d.date===cur)paintStatus();if(view!=='today')show(view)},1200));
   paintStatus();
@@ -317,7 +353,7 @@ document.addEventListener('click',e=>{
   if(a==='submit'){
     const m=missing(d);
     if(m.length){$('#miss').textContent='Still to do: '+m.join(', ')+'. Fill in or mark N/A.';return}
-    $('#miss').textContent='';d.status='queued';if(!d.updated)d.updated=new Date().toISOString();save();trySync();
+    $('#miss').textContent='';d.status='queued';d.err='';d.submittedAt=new Date().toISOString();if(!d.updated)d.updated=d.submittedAt;save();trySync();
   }
   if(a==='reset'){S=seed();save();cur=TODAY;$('#offline').checked=false;go('hist')}
 });
@@ -356,13 +392,19 @@ function renderSheet(){
   $('#stabs').innerHTML=Object.keys(all).map(k=>`<button data-st="${k}" aria-pressed="${k===stab}">${k} (${all[k].length-1})</button>`).join('');
   $('#stable').innerHTML=`<table><thead><tr>${rows[0].map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${rows[0].length}">No rows yet</td></tr>`}</tbody></table>`;
   const d=S.days[cur];
-  $('#pdfname').textContent=d&&d.updated?`PDF for the selected day: Greenhouse checklists / ${cur.slice(0,7)} / IOH_Daily_${cur}_${(d.by||'unsigned').replace(/[^A-Za-z]+/g,'')}.pdf`:'';
+  $('#pdfname').textContent=d&&d.updated?`PDF for the selected day: Greenhouse checklists / ${cur.slice(0,7)} / ${payload(d).pdfName}`:'';
+  const a=$('#pdflink');a.hidden=!(d&&d.pdfUrl&&d.status==='synced');if(!a.hidden)a.href=d.pdfUrl;
 }
 
 const sp=$('#splash'),hide=()=>{sp.classList.add('out');setTimeout(()=>sp.hidden=true,500)};
 sp.addEventListener('click',hide);
 setTimeout(hide,3500);
 $('#offline').checked=!S.online;
+if(LIVE){$('#proto').hidden=true;$('#sampleNote').hidden=true;$('#resetRow').hidden=true}
+addEventListener('online',()=>trySync());
+addEventListener('offline',()=>paintStatus());
+setInterval(()=>{if(Object.values(S.days).some(d=>d.status==='queued'))trySync()},60000);
+if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 go('today');trySync();
 }
 </script>
