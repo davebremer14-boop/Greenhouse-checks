@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Daily greenhouse checklist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1916);--ink:light-dark(#13241f,#e3efea);--teal:#17705f;--deep:light-dark(#0f5547,#0f4a3e);--mint:light-dark(#e5f1eb,#132d27);--line:light-dark(#c4d7cf,#2b4841);--muted:light-dark(#50645d,#9cb4ab);--field:light-dark(#ffffff,#0f231e);--warn:light-dark(#c4361d,#ff8d76);--warnbg:light-dark(#fdebe6,#3a1a13);--ok:light-dark(#17705f,#5fd0b0)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Archivo,system-ui,sans-serif;overflow-x:clip}
+.scroll{overflow-x:auto}
+.wrap{max-width:1100px;margin:0 auto;padding:0 16px}
+.proto{background:var(--deep);color:#d9efe7;font-size:13px}
+.proto .wrap{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding-block:6px}
+.proto label{display:flex;gap:6px;align-items:center;cursor:pointer}
+.band{background:var(--teal);color:#fff;padding:20px 0 0}
+.band small{font-weight:600;letter-spacing:.02em;opacity:.85}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.05;margin:4px 0 14px;font-weight:800}
+.daynav{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.daynav button,.daynav input{min-height:44px;border-radius:10px;border:1px solid #ffffff55;background:#ffffff1a;color:#fff;font:inherit;padding:0 14px}
+.daynav input{color-scheme:dark;width:auto}
+.daynav .d{font-weight:600;font-size:18px;margin-right:auto}
+.pill{display:inline-block;padding:4px 10px;border-radius:99px;font-size:13px;font-weight:600;background:#fff;color:var(--teal)}
+.pill.q{background:#ffd76a;color:#3b2a00}.pill.e,.pill.dr{background:#ffffffd9;color:#5a3d00}
+nav.tabs{display:flex;gap:4px}
+nav.tabs button{flex:1;max-width:180px;min-height:46px;border:0;border-radius:10px 10px 0 0;background:#ffffff22;color:#fff;font:600 15px Archivo,sans-serif;cursor:pointer}
+nav.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+main{padding:18px 0 120px}
+.hf{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:10px;margin-bottom:18px}
+label>span{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:3px}
+input,select,textarea{width:100%;min-height:44px;font:16px Archivo,sans-serif;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+textarea{min-height:76px;resize:vertical}
+input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-visible{outline:3px solid #f2b33d;outline-offset:1px}
+input.off{border-color:var(--warn);background:var(--warnbg);color:var(--warn);font-weight:600}
+.sec{border:1px solid var(--line);border-radius:12px;margin-bottom:16px;overflow:hidden}
+.sh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px 12px;background:var(--teal);color:#fff;padding:10px 14px}
+.sh h2{margin:0;font-size:18px;font-weight:800}
+.sh .na{display:flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+.sh .na input,.proto input{width:20px;min-height:20px;accent-color:#f2b33d}
+.sh .tick:empty{display:none}.sh .tick{font-size:13px;font-weight:600;background:#ffffff26;border-radius:99px;padding:2px 10px}
+.note{margin:0;padding:8px 14px;background:var(--mint);font-size:14px;color:var(--muted)}
+.sb{padding:12px 14px}
+.is-na .sb{opacity:.35;pointer-events:none}
+.tg{display:grid;grid-template-columns:3.6em repeat(3,minmax(0,1fr));gap:6px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.tg>input:not(.w),.tg>output,.th>span:not(:first-child){text-align:center;justify-content:center}
+.tg .r1{grid-column-start:2}
+.tg>output{min-height:44px;font-weight:400;color:var(--muted);font-size:14px}
+.tg:last-of-type{border-bottom:0}
+.tg .w{grid-column:2/-1}
+.th{font-size:13px;font-weight:600;color:var(--muted);padding-top:0}
+.th .w,.th .r{display:none}
+@media(min-width:760px){.tg{grid-template-columns:3.6em repeat(3,minmax(0,5.5em)) minmax(0,4.5em) minmax(0,2fr) repeat(2,minmax(0,5.5em)) minmax(0,4.5em);border:0;padding:3px 0}.tg .w,.tg .r1{grid-column:auto}.th .w,.th .r{display:block}.tg input::placeholder{color:transparent}}
+.alerts{display:grid;gap:6px;margin-top:10px}
+.alerts p{margin:0;padding:8px 12px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-size:14px;font-weight:600}
+.row{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row>b,.row .s2{grid-column:1/-1}
+.row.cr{grid-template-columns:repeat(3,minmax(0,1fr))}
+.row.cr .s2{grid-column:span 2}
+.row .del{grid-column:1/-1;justify-self:end}
+@media(min-width:760px){.row.tk{grid-template-columns:10em 8em minmax(0,2fr) minmax(0,2fr);align-items:end}.row.tk>b{grid-column:auto;padding-bottom:10px}
+.row.cr{grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr)) auto;align-items:end}.row.cr .s2{grid-column:auto}
+.row.sp{grid-template-columns:minmax(0,1.3fr) minmax(0,1.6fr) repeat(4,minmax(0,1fr)) minmax(0,1.1fr) auto;align-items:end}.row.sp .s2{grid-column:auto}.row .del{grid-column:auto}}
+output{display:flex;align-items:center;min-height:44px;padding:0 10px;border-radius:8px;background:var(--mint);font-weight:600}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:600 15px Archivo,sans-serif;cursor:pointer}
+.btn.p{background:var(--teal);border-color:var(--teal);color:#fff}
+.btn.x{border:0;background:none;color:var(--warn);padding:0 8px}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.tot{margin:10px 0 0;font-size:14px;color:var(--muted)}
+.tot b{color:var(--ink);font-size:17px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,22rem),1fr));gap:0 16px}
+.two .sb{display:grid;gap:10px}
+.foot{font-size:13px;color:var(--muted)}
+.bar{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);box-shadow:0 -4px 16px #0000001a}
+.bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-block:10px}
+.prog{flex:1 1 12rem}
+.prog i{display:block;height:8px;border-radius:9px;background:var(--mint);overflow:hidden;margin-top:4px}
+.prog i b{display:block;height:100%;background:var(--teal);transition:width .3s}
+.miss{flex-basis:100%;margin:0;font-size:14px;color:var(--warn);font-weight:600}
+.miss:empty{display:none}
+.list{display:grid;gap:8px;padding:0;margin:0;list-style:none}
+.list button{width:100%;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;text-align:left;padding:12px 14px;border:1px solid var(--line);border-radius:10px;background:var(--field);color:var(--ink);font:inherit;cursor:pointer}
+.list small{color:var(--muted)}
+.list .fl{color:var(--warn);font-weight:600}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;white-space:nowrap}
+th{background:var(--teal);color:#fff;font-weight:600}
+td{background:var(--field)}
+.stabs{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.stabs button{min-height:40px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:600 14px Archivo,sans-serif;cursor:pointer}
+.stabs button[aria-pressed=true]{background:var(--teal);color:#fff;border-color:var(--teal)}
+h2.v{font-size:24px;margin:0 0 6px}
+.lede{color:var(--muted);margin:0 0 14px;max-width:70ch}
+.set{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr));gap:10px;max-width:640px}
+[hidden]{display:none!important}
+#splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:var(--teal);color:#fff;text-align:center;cursor:pointer;transition:opacity .5s}
+#splash img{width:auto;max-width:min(86vw,400px);max-height:62vh;border-radius:18px;box-shadow:0 12px 40px #00000055}
+#splash small{font-weight:600;opacity:.85}
+#splash h1{margin:0}
+#splash button{min-height:48px;padding:0 28px;border-radius:99px;border:0;background:#fff;color:var(--teal);font:800 17px Archivo,sans-serif;cursor:pointer}
+#splash.out{opacity:0;pointer-events:none}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="splash" role="dialog" aria-label="Welcome">
+<img src="splash.png" alt="Bearded man in a cap and checked shirt with a speech bubble saying Alhamdulillah">
+<small>Indian Ocean Hydroponics / Cocos</small>
+<h1>Daily greenhouse checklist</h1>
+<button id="start">Start today's check</button>
+</div>
+<div class="proto"><div class="wrap"><span>Prototype: data stays in this browser and syncing is simulated.</span><label><input type="checkbox" id="offline"> Simulate no signal</label></div></div>
+<header class="band"><div class="wrap">
+<small>Indian Ocean Hydroponics / Cocos</small>
+<h1>Daily greenhouse checklist</h1>
+<div class="daynav">
+<span class="d" id="dlabel"></span><span class="pill" id="pill"></span>
+<button data-act="prev" aria-label="Previous day">‹</button>
+<input type="date" id="dpick" aria-label="Choose date">
+<button data-act="next" aria-label="Next day">›</button>
+<button data-act="today">Today</button>
+</div>
+<nav class="tabs" role="tablist">
+<button role="tab" data-tab="today" aria-selected="true">Checklist</button>
+<button role="tab" data-tab="hist" aria-selected="false">History</button>
+<button role="tab" data-tab="sheet" aria-selected="false">Sheet preview</button>
+</nav>
+</div></header>
+
+<main class="wrap">
+<div id="v-today"><form id="form" autocomplete="off"></form></div>
+<div id="v-hist" hidden>
+<h2 class="v">Past days</h2>
+<p class="lede">Tap a day to open, correct and re-sync it. The first two days are sample entries.</p>
+<ul class="list" id="hlist"></ul>
+<h2 class="v" style="margin-top:28px">Targets</h2>
+<p class="lede">Readings outside these ranges are highlighted on the checklist.</p>
+<div class="set" id="sets"></div>
+<div class="acts"><button class="btn" data-act="reset">Reset sample data</button></div>
+</div>
+<div id="v-sheet" hidden>
+<h2 class="v">What lands in Google Drive</h2>
+<p class="lede">Each submitted day writes rows to a Google Sheet called “Greenhouse daily”, one tab per part of the checklist, and files a PDF of the page in Drive under <b>Greenhouse checklists / year-month</b>. Re-syncing a corrected day replaces its rows and PDF.</p>
+<div class="stabs" id="stabs"></div>
+<div class="scroll" id="stable"></div>
+<p class="foot" id="pdfname"></p>
+</div>
+</main>
+
+<div class="bar" id="bar"><div class="wrap">
+<div class="prog"><span id="ptext"></span><i><b id="pbar"></b></i></div>
+<button class="btn p" data-act="submit" id="sbtn">Submit &amp; sync</button>
+<p class="miss" id="miss" role="status"></p>
+</div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad=n=>String(n).padStart(2,'0');
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
+const nice=s=>parse(s).toLocaleDateString('en-AU',{weekday:'long',day:'numeric',month:'short',year:'numeric'});
+const hm=t=>t?new Date(t).toLocaleTimeString('en-AU',{hour:'2-digit',minute:'2-digit',hour12:false}):'';
+const TODAY=iso(new Date());
+const KEY='ioh-greenhouse-v1';
+const TANKS=[['A','Nutrient Part A'],['B','Nutrient Part B'],['W','Water supply']];
+const PARTS=[['troughs','Trough readings & adjustments'],['tanks','Nutrient & water tank levels'],['crops','Crop counts'],['sprays','Spraying'],['clean','Cleaning'],['notes','General comments']];
+const crop=()=>({crop:'',loc:'',seeds:'',trans:'',harv:''});
+const spray=()=>({crop:'',prod:'',rate:'',time:'',init:'',whp:''});
+const blank=date=>({date,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
+
+function seed(){
+  const S={days:{},settings:{phLo:5.5,phHi:6.5,ecLo:1.2,ecHi:2.4,tankLow:25},online:true};
+  const mk=(n,o)=>{const d=blank(addDays(TODAY,-n));Object.assign(d,o);d.status='synced';d.updated=d.syncedAt=new Date(Date.now()-n*864e5).toISOString();S.days[d.date]=d};
+  const T=(ph,ec,wt)=>ph.map((p,i)=>({ph:String(p),ec:String(ec[i]),wt:String(wt[i]),adj:'',rph:'',rec:'',rt:''}));
+  const at=(n,h,m)=>{const d=parse(addDays(TODAY,-n));d.setHours(h,m);return d.toISOString()};
+  const t1=T([5.9,6.1,6.0,6.8,5.8,6.0],[1.8,1.9,1.7,2.0,1.6,1.8],[24.5,24.8,25.1,25.0,24.6,24.9]);
+  t1.forEach((t,i)=>t.pt=at(2,8,10+i*2));t1[3].adj='pH Down 15 mL';Object.assign(t1[3],{rph:'6.1',rec:'1.9',rt:at(2,8,40)});
+  mk(2,{shift:'AM',by:'K. Martin',air:'29',troughs:t1,
+    tanks:{A:{lvl:'60%',act:'',low:''},B:{lvl:'58%',act:'',low:''},W:{lvl:'80%',act:'',low:''}},
+    crops:[{crop:'Cos lettuce',loc:'T1',seeds:'',trans:'24',harv:'18'},{crop:'Bok choy',loc:'T2',seeds:'',trans:'',harv:'12'},{crop:'Basil',loc:'Tray 3',seeds:'50',trans:'',harv:''},{crop:'Cherry tomato',loc:'T5',seeds:'',trans:'',harv:'32'}],
+    sprays:[{crop:'T5 cherry tomato',prod:'Neem oil, aphids',rate:'5 mL/L',time:'07:30',init:'KM',whp:'1'}],
+    clean:{done:'Wiped propagation benches, cleared T2 filter',todo:'Flush T6 lines, KM, Friday'},
+    notes:{obs:'Some tip burn on T3 lettuce',next:'Seed tray order due Thursday'}});
+  const t2=T([6.0,6.0,6.2,6.1,5.9,6.3],[1.7,1.8,1.7,1.9,1.1,1.8],[25.0,25.2,25.4,25.3,25.1,25.2]);
+  t2.forEach((t,i)=>t.pt=at(1,8,20+i*2));t2[4].adj='Part A + B 200 mL each';Object.assign(t2[4],{rph:'5.9',rec:'1.5',rt:at(1,9,10)});
+  mk(1,{shift:'AM',by:'J. Lee',air:'30',troughs:t2,
+    tanks:{A:{lvl:'22%',act:'',low:'Order Part A'},B:{lvl:'40%',act:'',low:''},W:{lvl:'75%',act:'Topped up 200 L',low:''}},
+    crops:[{crop:'Cos lettuce',loc:'T1',seeds:'',trans:'',harv:'20'},{crop:'Bok choy',loc:'T2',seeds:'',trans:'',harv:'9'},{crop:'Basil',loc:'Tray 3',seeds:'',trans:'',harv:''},{crop:'Cherry tomato',loc:'T5',seeds:'',trans:'',harv:'41'}],
+    sprays:[spray()],na:{sprays:true},
+    clean:{done:'Swept floor, cleaned nutrient dosing jugs',todo:''},
+    notes:{obs:'T3 tip burn no worse',next:'Part A delivery expected Monday'}});
+  return S;
+}
+function migrate(s){Object.values(s.days).forEach(d=>d.troughs.forEach(t=>{if(!('rph' in t)){const[a='',b='',c='']=String(t.re||'').split('/').map(x=>x.trim());const m=c.match(/^(\d{1,2}):(\d{2})$/);let rt='';if(m){const x=parse(d.date);x.setHours(+m[1],+m[2]);rt=x.toISOString()}Object.assign(t,{rph:a,rec:b,rt});delete t.re}}));return s}
+function load(){try{const s=JSON.parse(localStorage.getItem(KEY));if(s&&s.days)return migrate(s)}catch(e){}return seed()}
+let S=load(),cur=TODAY,view='today',stab='Daily';
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const day=()=>S.days[cur]||(S.days[cur]=blank(cur));
+const getP=(o,p)=>p.split('.').reduce((x,k)=>x?.[k],o);
+const setP=(o,p,v)=>{const k=p.split('.');const last=k.pop();k.reduce((x,j)=>x[j],o)[last]=v};
+
+const f=(k,label,d,o={})=>`<label class="${o.c||''}"><span>${label}</span><input data-k="${k}" value="${esc(getP(d,k))}" ${o.num?'inputmode="decimal"':''} ${o.r?`data-r="${o.r}"`:''} placeholder="${o.ph||''}"></label>`;
+const ta=(k,label,d)=>`<label><span>${label}</span><textarea data-k="${k}">${esc(getP(d,k))}</textarea></label>`;
+const sec=(id,title,note,body,d,cls='')=>`<section class="sec ${cls} ${d.na[id]?'is-na':''}" id="s-${id}"><div class="sh"><h2>${title}</h2><span class="tick" data-tick="${id}"></span><label class="na"><input type="checkbox" data-na="${id}" ${d.na[id]?'checked':''}> Not done today (N/A)</label></div>${note?`<p class="note">${note}</p>`:''}<div class="sb">${body}</div></section>`;
+
+function renderForm(){
+  const d=day();
+  const head=`<div class="hf">
+    <label><span>Time / shift</span><select data-k="shift">${['','AM','Midday','PM','Night'].map(v=>`<option value="${v}" ${d.shift===v?'selected':''}>${v||'Choose'}</option>`).join('')}</select></label>
+    ${f('by','Checked by',d)}${f('air','Air at crop height (°C)',d,{num:1})}</div>`;
+  const tr=`<div class="tg th"><span>Trough</span><span>pH</span><span>EC (mS/cm)</span><span>Water (°C)</span><span class="r">Read at</span><span class="w">Adjustment / amount</span><span class="r">Recheck pH</span><span class="r">Recheck EC</span><span class="r">Rechecked at</span></div>`+
+    d.troughs.map((t,i)=>`<div class="tg"><b>T${i+1}</b>
+      <input data-k="troughs.${i}.ph" data-r="ph" inputmode="decimal" aria-label="T${i+1} pH" value="${esc(t.ph)}">
+      <input data-k="troughs.${i}.ec" data-r="ec" inputmode="decimal" aria-label="T${i+1} EC" value="${esc(t.ec)}">
+      <input data-k="troughs.${i}.wt" inputmode="decimal" aria-label="T${i+1} water temperature" value="${esc(t.wt)}">
+      <output data-pt="${i}" aria-label="T${i+1} reading time"></output>
+      <input class="w" data-k="troughs.${i}.adj" placeholder="Adjustment / amount" aria-label="T${i+1} adjustment" value="${esc(t.adj)}">
+      <input class="r1" data-k="troughs.${i}.rph" data-r="ph" inputmode="decimal" placeholder="Re pH" aria-label="T${i+1} recheck pH" value="${esc(t.rph)}">
+      <input data-k="troughs.${i}.rec" data-r="ec" inputmode="decimal" placeholder="Re EC" aria-label="T${i+1} recheck EC" value="${esc(t.rec)}">
+      <output data-rt="${i}" aria-label="T${i+1} recheck time"></output></div>`).join('')+`<div class="alerts" id="alerts"></div>`;
+  const tk=TANKS.map(([k,n])=>`<div class="row tk"><b>${n}</b>${f(`tanks.${k}.lvl`,'Level (% or L)',d,{r:'tank'})}${f(`tanks.${k}.act`,'Top-up / action taken',d)}${f(`tanks.${k}.low`,'Low stock / follow-up',d)}</div>`).join('');
+  const cr=d.crops.map((c,i)=>`<div class="row cr">${f(`crops.${i}.crop`,'Crop / variety',d,{c:'s2'})}${f(`crops.${i}.loc`,'Trough / tray',d)}${f(`crops.${i}.seeds`,'Seeds planted',d,{num:1})}${f(`crops.${i}.trans`,'Transplanted',d,{num:1})}${f(`crops.${i}.harv`,'Harvested',d,{num:1})}<button type="button" class="btn x del" data-act="del-crop" data-i="${i}">Remove</button></div>`).join('')+
+    `<p class="tot" id="ctot"></p><div class="acts"><button type="button" class="btn" data-act="add-crop">Add crop row</button><button type="button" class="btn" data-act="copy-crops">Copy crops from last entry</button></div>`;
+  const sp=d.sprays.map((s,i)=>`<div class="row sp">${f(`sprays.${i}.crop`,'Crop / trough',d)}${f(`sprays.${i}.prod`,'Product / reason',d,{c:'s2'})}${f(`sprays.${i}.rate`,'Rate / amount',d)}${f(`sprays.${i}.time`,'Applied time',d,{ph:'hh:mm'})}${f(`sprays.${i}.init`,'Initials',d)}${f(`sprays.${i}.whp`,'WHP (days)',d,{num:1})}<label><span>Earliest harvest</span><output data-eh="${i}"></output></label><button type="button" class="btn x del" data-act="del-spray" data-i="${i}">Remove</button></div>`).join('')+
+    `<div class="acts"><button type="button" class="btn" data-act="add-spray">Add spray row</button></div>`;
+  $('#form').innerHTML=head+
+    sec('troughs','Trough readings & adjustments','Record before dosing. If adjusted, note what, how much and the recheck once mixed.',tr,d)+
+    sec('tanks','Nutrient & water tank levels','',tk,d)+
+    sec('crops','Crop counts','One row per crop and location. Count individual seeds, seedlings and harvested heads or fruit.',cr,d)+
+    sec('sprays','Spraying','WHP = withholding period. Earliest harvest is worked out from the WHP.',sp,d)+
+    `<div class="two">${sec('clean','Cleaning','',ta('clean.done','Done',d)+ta('clean.todo','Still required / who / when',d),d)}${sec('notes','General comments','',ta('notes.obs','What was done / observed',d)+ta('notes.next','Coming up / who / when',d),d)}</div>
+    <p class="foot">Mark a part N/A if it was not done today, so nothing is left ambiguous.</p>`;
+  live();
+}
+
+const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isNaN(n)?null:n};
+function flags(d){
+  const s=S.settings,out=[];
+  d.troughs.forEach((t,i)=>{
+    const rp=num(t.rph),re=num(t.rec);
+    if(rp!=null&&(rp<s.phLo||rp>s.phHi))out.push({k:`troughs.${i}.rph`,m:`T${i+1} recheck pH ${rp} is still out of range`});
+    if(re!=null&&(re<s.ecLo||re>s.ecHi))out.push({k:`troughs.${i}.rec`,m:`T${i+1} recheck EC ${re} is still out of range`});
+    const p=num(t.ph),e=num(t.ec);
+    if(p!=null&&(p<s.phLo||p>s.phHi))out.push({k:`troughs.${i}.ph`,m:`T${i+1} pH ${p} is ${p<s.phLo?'below':'above'} ${p<s.phLo?s.phLo:s.phHi}${t.adj||t.rph?'':'. Note the adjustment and recheck.'}`});
+    if(e!=null&&(e<s.ecLo||e>s.ecHi))out.push({k:`troughs.${i}.ec`,m:`T${i+1} EC ${e} is ${e<s.ecLo?'below':'above'} ${e<s.ecLo?s.ecLo:s.ecHi}${t.adj||t.rec?'':'. Note the adjustment and recheck.'}`});
+  });
+  TANKS.forEach(([k,n])=>{const v=d.tanks[k].lvl,l=num(v);if(l!=null&&!/l/i.test(v)&&l<s.tankLow)out.push({k:`tanks.${k}.lvl`,m:`${n} at ${l}%, below ${s.tankLow}%${d.tanks[k].low?'':'. Add a follow-up.'}`})});
+  return out;
+}
+const DONE={troughs:d=>d.troughs.every(t=>t.ph&&t.ec),tanks:d=>TANKS.every(([k])=>d.tanks[k].lvl),crops:d=>d.crops.some(c=>c.crop.trim()),sprays:d=>d.sprays.some(s=>s.prod.trim()),clean:d=>d.clean.done.trim(),notes:d=>d.notes.obs.trim()};
+const missing=d=>[...(!d.shift?['Time / shift']:[]),...(!d.by.trim()?['Checked by']:[]),...PARTS.filter(([id])=>!d.na[id]&&!DONE[id](d)).map(([,n])=>n)];
+
+function live(){
+  const d=day(),fl=flags(d),keys=new Set(fl.map(x=>x.k));
+  document.querySelectorAll('#form [data-r]').forEach(i=>i.classList.toggle('off',keys.has(i.dataset.k)));
+  const a=$('#alerts');if(a){a.innerHTML='';fl.filter(x=>x.k.startsWith('troughs')||x.k.startsWith('tanks')).forEach(x=>{const p=document.createElement('p');p.textContent=x.m;a.append(p)})}
+  d.troughs.forEach((t,i)=>{const o=document.querySelector(`[data-rt="${i}"]`);if(o)o.textContent=t.rt?hm(t.rt):'--:--';const q=document.querySelector(`[data-pt="${i}"]`);if(q)q.textContent=t.pt?hm(t.pt):'--:--'});
+  d.sprays.forEach((s,i)=>{const o=document.querySelector(`[data-eh="${i}"]`);if(o){const w=parseInt(s.whp,10);o.textContent=isNaN(w)?'':parse(addDays(d.date,w)).toLocaleDateString('en-AU',{weekday:'short',day:'numeric',month:'short'})}});
+  const sum=k=>d.crops.reduce((n,c)=>n+(num(c[k])||0),0),ct=$('#ctot');
+  if(ct)ct.innerHTML=`Today: <b>${sum('seeds')}</b> seeds planted · <b>${sum('trans')}</b> transplanted · <b>${sum('harv')}</b> harvested`;
+  PARTS.forEach(([id])=>{const t=document.querySelector(`[data-tick="${id}"]`);if(t)t.textContent=d.na[id]?'N/A':DONE[id](d)?'Done':''});
+  const m=missing(d),total=PARTS.length+1,done=total-PARTS.filter(([id])=>!d.na[id]&&!DONE[id](d)).length-((!d.shift||!d.by.trim())?1:0);
+  $('#ptext').textContent=`${done} of ${total} parts complete`;
+  $('#pbar').style.width=`${done/total*100}%`;
+  paintStatus();
+}
+function paintStatus(){
+  const d=day(),p=$('#pill');
+  const st={draft:['Draft, saved on this device','dr'],edited:['Edited since last sync','e'],queued:[S.online?'Syncing…':'Waiting for signal to sync','q'],synced:[`Synced to Drive ${hm(d.syncedAt)}`,'']}[d.status]||['',''];
+  p.textContent=d.updated||d.status!=='draft'?st[0]:'Not started';p.className='pill '+st[1];
+  $('#dlabel').textContent=cur===TODAY?`Today, ${nice(cur)}`:nice(cur);
+  $('#dpick').value=cur;
+  $('#sbtn').textContent=d.status==='synced'?'Synced':d.status==='edited'?'Re-sync changes':'Submit & sync';
+  $('#sbtn').disabled=d.status==='synced'||d.status==='queued';
+}
+function touch(){const d=day();d.updated=new Date().toISOString();if(d.status==='synced'||d.status==='queued')d.status='edited';save()}
+function trySync(){
+  if(!S.online)return paintStatus();
+  Object.values(S.days).filter(d=>d.status==='queued').forEach(d=>setTimeout(()=>{if(d.status!=='queued'||!S.online)return;d.status='synced';d.syncedAt=new Date().toISOString();save();if(d.date===cur)paintStatus();if(view!=='today')show(view)},1200));
+  paintStatus();
+}
+
+document.addEventListener('input',e=>{
+  const t=e.target,k=t.dataset.k;
+  if(k&&t.closest('#form')){setP(day(),k,t.value);const rk=k.match(/^troughs\.(\d+)\.(ph|ec|wt|rph|rec)$/);if(rk){const tr=day().troughs[rk[1]],now=new Date().toISOString();if(/^r/.test(rk[2]))tr.rt=tr.rph||tr.rec?now:'';else tr.pt=tr.ph||tr.ec||tr.wt?now:''}touch();live();$('#miss').textContent=''}
+  const sk=t.dataset.s;if(sk){const v=num(t.value);if(v!=null){S.settings[sk]=v;save()}}
+});
+document.addEventListener('change',e=>{
+  const t=e.target;
+  if(t.dataset.na){const d=day();d.na[t.dataset.na]=t.checked;t.closest('.sec').classList.toggle('is-na',t.checked);touch();live()}
+  if(t.id==='offline'){S.online=!t.checked;save();trySync()}
+  if(t.id==='dpick'&&t.value){cur=t.value;go('today')}
+});
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-act],[data-tab],[data-open],[data-st]');if(!b)return;
+  const d=day(),a=b.dataset.act,i=+b.dataset.i;
+  if(b.dataset.tab)return go(b.dataset.tab);
+  if(b.dataset.open){cur=b.dataset.open;return go('today')}
+  if(b.dataset.st){stab=b.dataset.st;return renderSheet()}
+  if(a==='prev'||a==='next'){cur=addDays(cur,a==='prev'?-1:1);return go(view==='today'?'today':view)}
+  if(a==='today'){cur=TODAY;return go('today')}
+  if(a==='add-crop'){d.crops.push(crop());touch();renderForm()}
+  if(a==='del-crop'){d.crops.splice(i,1);if(!d.crops.length)d.crops.push(crop());touch();renderForm()}
+  if(a==='add-spray'){d.sprays.push(spray());touch();renderForm()}
+  if(a==='del-spray'){d.sprays.splice(i,1);if(!d.sprays.length)d.sprays.push(spray());touch();renderForm()}
+  if(a==='copy-crops'){
+    const prev=Object.values(S.days).filter(x=>x.date<cur&&x.crops.some(c=>c.crop)).sort((x,y)=>y.date.localeCompare(x.date))[0];
+    if(!prev){$('#miss').textContent='No earlier day with crops to copy.';return}
+    d.crops=prev.crops.filter(c=>c.crop).map(c=>({...crop(),crop:c.crop,loc:c.loc}));touch();renderForm();
+  }
+  if(a==='submit'){
+    const m=missing(d);
+    if(m.length){$('#miss').textContent='Still to do: '+m.join(', ')+'. Fill in or mark N/A.';return}
+    $('#miss').textContent='';d.status='queued';if(!d.updated)d.updated=new Date().toISOString();save();trySync();
+  }
+  if(a==='reset'){S=seed();save();cur=TODAY;$('#offline').checked=false;go('hist')}
+});
+
+function go(v){view=v;show(v)}
+function show(v){
+  ['today','hist','sheet'].forEach(x=>{$('#v-'+x).hidden=x!==v;document.querySelector(`[data-tab="${x}"]`).setAttribute('aria-selected',x===v)});
+  $('#bar').hidden=v!=='today';
+  if(v==='today')renderForm();
+  if(v==='hist')renderHist();
+  if(v==='sheet')renderSheet();
+  paintStatus();
+}
+function renderHist(){
+  const ds=Object.values(S.days).filter(d=>d.updated).sort((a,b)=>b.date.localeCompare(a.date));
+  const lab={draft:'Draft',edited:'Edited, not synced',queued:'Waiting to sync',synced:'Synced'};
+  $('#hlist').innerHTML=ds.length?ds.map(d=>{const n=flags(d).length;return `<li><button data-open="${esc(d.date)}"><b>${esc(nice(d.date))}</b><small>${esc(lab[d.status]||'')}</small><small>${esc(d.shift||'No shift')} · ${esc(d.by||'Not signed')}</small>${n?`<small class="fl">${n} reading${n>1?'s':''} out of range</small>`:'<small>All readings in range</small>'}</button></li>`}).join(''):'<li>No days recorded yet.</li>';
+  const s=S.settings;
+  $('#sets').innerHTML=[['phLo','pH low'],['phHi','pH high'],['ecLo','EC low (mS/cm)'],['ecHi','EC high (mS/cm)'],['tankLow','Tank low (%)']].map(([k,l])=>`<label><span>${l}</span><input data-s="${k}" inputmode="decimal" value="${esc(s[k])}"></label>`).join('')+'<p class="foot" style="grid-column:1/-1;margin:0">Sample targets; set your own.</p>';
+}
+function sheets(){
+  const ds=Object.values(S.days).filter(d=>d.updated).sort((a,b)=>a.date.localeCompare(b.date));
+  const st=d=>({draft:'Draft (not sent)',edited:'Edited (not sent)',queued:'Queued',synced:'Synced'})[d.status];
+  const whp=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
+  return{
+    Daily:[['Date','Shift','Checked by','Air °C','Out of range','N/A parts','Status'],...ds.map(d=>[d.date,d.shift,d.by,d.air,flags(d).length,Object.keys(d.na).filter(k=>d.na[k]).join(', '),st(d)])],
+    Troughs:[['Date','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],...ds.flatMap(d=>d.na.troughs?[]:d.troughs.map((t,i)=>[d.date,'T'+(i+1),t.ph,t.ec,t.wt,hm(t.pt),t.adj,t.rph,t.rec,hm(t.rt)]))],
+    Tanks:[['Date','Tank','Level','Action','Follow-up'],...ds.flatMap(d=>d.na.tanks?[]:TANKS.map(([k,n])=>[d.date,n,d.tanks[k].lvl,d.tanks[k].act,d.tanks[k].low]))],
+    Crops:[['Date','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],...ds.flatMap(d=>d.na.crops?[]:d.crops.filter(c=>c.crop).map(c=>[d.date,c.crop,c.loc,c.seeds,c.trans,c.harv]))],
+    Spraying:[['Date','Crop / trough','Product / reason','Rate','Time','Initials','WHP days','Earliest harvest'],...ds.flatMap(d=>d.na.sprays?[]:d.sprays.filter(s=>s.prod).map(s=>[d.date,s.crop,s.prod,s.rate,s.time,s.init,s.whp,whp(d,s)]))],
+    Notes:[['Date','Cleaning done','Cleaning still required','Observed','Coming up'],...ds.map(d=>[d.date,d.na.clean?'N/A':d.clean.done,d.na.clean?'':d.clean.todo,d.na.notes?'N/A':d.notes.obs,d.na.notes?'':d.notes.next])]
+  };
+}
+function renderSheet(){
+  const all=sheets(),rows=all[stab];
+  $('#stabs').innerHTML=Object.keys(all).map(k=>`<button data-st="${k}" aria-pressed="${k===stab}">${k} (${all[k].length-1})</button>`).join('');
+  $('#stable').innerHTML=`<table><thead><tr>${rows[0].map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r=>`<tr>${r.map(c=>`<td>${esc(c)}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${rows[0].length}">No rows yet</td></tr>`}</tbody></table>`;
+  const d=S.days[cur];
+  $('#pdfname').textContent=d&&d.updated?`PDF for the selected day: Greenhouse checklists / ${cur.slice(0,7)} / IOH_Daily_${cur}_${(d.by||'unsigned').replace(/[^A-Za-z]+/g,'')}.pdf`:'';
+}
+
+const sp=$('#splash'),hide=()=>{sp.classList.add('out');setTimeout(()=>sp.hidden=true,500)};
+sp.addEventListener('click',hide);
+setTimeout(hide,3500);
+$('#offline').checked=!S.online;
+go('today');trySync();
+}
+</script>
+</body>
+</html>
