@@ -1,0 +1,12 @@
+{
+  "name": "Daily greenhouse checklist",
+  "short_name": "Greenhouse",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#17705f",
+  "theme_color": "#17705f",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

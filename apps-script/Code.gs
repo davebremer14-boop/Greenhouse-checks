@@ -1,0 +1,191 @@
+/**
+ * Greenhouse checks - Google Sheet receiver + PDF to Drive
+ * Indian Ocean Hydroponics / Cocos
+ *
+ * Paste into the Apps Script editor of the Google Sheet "Greenhouse daily"
+ * (Extensions > Apps Script), replace appsscript.json with the one in this folder,
+ * set TOKEN, run "authorize" once, then Deploy > New deployment > Web app
+ * (Execute as: Me, Who has access: Anyone). Copy the /exec URL into config.js.
+ *
+ * Tabs created automatically: Daily, Troughs, Tanks, Crops, Spraying, Notes.
+ * One record per date: re-syncing a day replaces its rows and its PDF
+ * (the old PDF goes to the Drive bin, recoverable for 30 days).
+ * PDFs are filed in My Drive > Greenhouse checklists > yyyy-mm.
+ */
+const TOKEN = 'change-me';                    // must match TOKEN in config.js
+const PDF_FOLDER_NAME = 'Greenhouse checklists';
+const SCRIPT_VERSION = 'gh-1';                // shown by doGet, to check which code is live
+
+const TABS = {
+  Daily:    ['Date','Shift','Checked by','Air °C','Out of range','N/A parts','Alerts','Submitted','Last synced','PDF'],
+  Troughs:  ['Date','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],
+  Tanks:    ['Date','Tank','Level','Action','Follow-up'],
+  Crops:    ['Date','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],
+  Spraying: ['Date','Crop / trough','Product / reason','Rate','Applied time','Initials','WHP days','Earliest harvest'],
+  Notes:    ['Date','Cleaning done','Cleaning still required','Observed','Coming up']
+};
+const PART_NAMES = { troughs: 'Trough readings', tanks: 'Tank levels', crops: 'Crop counts', sprays: 'Spraying', clean: 'Cleaning', notes: 'General comments' };
+
+function doGet() { return out_({ ok: true, service: 'Greenhouse checks endpoint', version: SCRIPT_VERSION }); }
+
+function doPost(e) {
+  try {
+    const p = JSON.parse(e.postData.contents);
+    if (p.token !== TOKEN) return out_({ ok: false, error: 'bad token' });
+    const r = p.record;
+    if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date))) return out_({ ok: false, error: 'bad record' });
+    const lock = LockService.getScriptLock();
+    lock.waitLock(25000);
+    let pdfUrl = '', pdfError = '';
+    try {
+      try { pdfUrl = savePdf_(r); } catch (err) { pdfError = String(err); }
+      upsert_(r, pdfUrl);
+    } finally { lock.releaseLock(); }
+    return out_({ ok: true, version: SCRIPT_VERSION, pdfUrl: pdfUrl, pdfError: pdfError });
+  } catch (err) {
+    return out_({ ok: false, error: String(err) });
+  }
+}
+
+function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+
+/* ---------- Sheet ---------- */
+
+function sheet_(name) {
+  const headers = TABS[name];
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName(name);
+  if (!sh) sh = ss.insertSheet(name);
+  const head = sh.getRange(1, 1, 1, headers.length);
+  if (head.getValues()[0].join('|') !== headers.join('|')) {
+    head.setValues([headers]).setFontWeight('bold').setBackground('#17705f').setFontColor('#ffffff');
+    sh.setFrozenRows(1);
+    sh.getRange('A:A').setNumberFormat('@');   // keep dates as yyyy-mm-dd text so re-sync can find them
+  }
+  return sh;
+}
+
+function key_(v) {
+  return v instanceof Date ? Utilities.formatDate(v, Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(v);
+}
+
+function removeRows_(sh, date) {
+  const last = sh.getLastRow();
+  if (last < 2) return;
+  const ids = sh.getRange(2, 1, last - 1, 1).getValues();
+  for (let i = ids.length - 1; i >= 0; i--) if (key_(ids[i][0]) === date) sh.deleteRow(i + 2);
+}
+
+/** Text that starts like a formula is stored as plain text. */
+function cell_(v) {
+  if (v == null) return '';
+  if (v instanceof Date || typeof v === 'number') return v;
+  const s = String(v);
+  return /^[=+@]/.test(s) ? "'" + s : s;
+}
+
+function write_(name, date, rows) {
+  const sh = sheet_(name);
+  removeRows_(sh, date);
+  if (!rows.length) return;
+  const width = TABS[name].length;
+  const start = sh.getLastRow() + 1;
+  sh.getRange(start, 1, rows.length, width).setValues(rows.map(r => r.map((c, i) => (i === width - 1 && String(c).indexOf('=HYPERLINK(') === 0) ? c : cell_(c))));
+  const last = sh.getLastRow();
+  if (last > 2) sh.getRange(2, 1, last - 1, width).sort({ column: 1, ascending: true });
+}
+
+function upsert_(r, pdfUrl) {
+  const d = r.date, na = r.na || [];
+  const link = pdfUrl ? '=HYPERLINK("' + pdfUrl + '","Open PDF")' : '';
+  write_('Daily', d, [[d, r.shift, r.by, r.air, (r.alerts || []).length, na.map(k => PART_NAMES[k] || k).join(', '),
+    (r.alerts || []).join('\n'), r.submittedAt ? new Date(r.submittedAt) : '', new Date(), link]]);
+  write_('Troughs', d, na.indexOf('troughs') >= 0 ? [] : (r.troughs || []).map(t =>
+    [d, t.name, t.ph, t.ec, t.wt, t.readAt, t.adj, t.rph, t.rec, t.recheckAt]));
+  write_('Tanks', d, na.indexOf('tanks') >= 0 ? [] : (r.tanks || []).map(t => [d, t.name, t.lvl, t.act, t.low]));
+  write_('Crops', d, na.indexOf('crops') >= 0 ? [] : (r.crops || []).map(c => [d, c.crop, c.loc, c.seeds, c.trans, c.harv]));
+  write_('Spraying', d, na.indexOf('sprays') >= 0 ? [] : (r.sprays || []).map(s =>
+    [d, s.crop, s.prod, s.rate, s.time, s.init, s.whp, s.earliest]));
+  const c = r.clean || {}, n = r.notes || {};
+  write_('Notes', d, [[d,
+    na.indexOf('clean') >= 0 ? 'N/A' : c.done, na.indexOf('clean') >= 0 ? '' : c.todo,
+    na.indexOf('notes') >= 0 ? 'N/A' : n.obs, na.indexOf('notes') >= 0 ? '' : n.next]]);
+}
+
+/* ---------- PDF ---------- */
+
+function folder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function pdfRoot_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('PDF_FOLDER_ID');
+  if (id) {
+    try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) {}
+  }
+  const folder = folder_(DriveApp.getRootFolder(), PDF_FOLDER_NAME);
+  props.setProperty('PDF_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+function savePdf_(r) {
+  const name = String(r.pdfName || ('IOH_Daily_' + r.date + '.pdf')).replace(/[\\/:*?"<>|]+/g, '');
+  const folder = folder_(pdfRoot_(), r.date.slice(0, 7));
+  const blob = Utilities.newBlob(pdfHtml_(r), 'text/html', 'day.html').getAs('application/pdf').setName(name);
+  const old = [];
+  const it = folder.getFilesByName(name);
+  while (it.hasNext()) old.push(it.next());
+  const file = folder.createFile(blob);
+  old.forEach(f => f.setTrashed(true));
+  return file.getUrl();
+}
+
+function h_(v) {
+  return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function table_(head, rows) {
+  if (!rows.length) return '<p class="na">None recorded</p>';
+  return '<table><tr>' + head.map(x => '<th>' + h_(x) + '</th>').join('') + '</tr>' +
+    rows.map(r => '<tr>' + r.map(c => '<td>' + h_(c).replace(/\n/g, '<br>') + '</td>').join('') + '</tr>').join('') + '</table>';
+}
+
+function pdfHtml_(r) {
+  const na = r.na || [];
+  const part = (key, title, body) => '<h2>' + h_(title) + '</h2>' + (na.indexOf(key) >= 0 ? '<p class="na">N/A - not done today</p>' : body);
+  const c = r.clean || {}, n = r.notes || {};
+  const dateText = Utilities.formatDate(new Date(r.date + 'T12:00:00Z'), 'UTC', 'EEEE d MMMM yyyy');
+  return '<html><head><meta charset="utf-8"><style>' +
+    'body{font-family:Arial,sans-serif;font-size:10pt;color:#13241f}' +
+    '.org{color:#17705f;font-weight:bold;font-size:9pt}h1{font-size:20pt;margin:2pt 0 8pt}' +
+    'h2{background:#17705f;color:#fff;font-size:10.5pt;padding:4pt 6pt;margin:12pt 0 4pt}' +
+    'table{border-collapse:collapse;width:100%}th,td{border:1px solid #9fbfb3;padding:3pt 4pt;text-align:left;vertical-align:top}' +
+    'th{background:#e5f1eb;font-size:9pt}.na{color:#50645d;font-style:italic;margin:2pt 0}' +
+    '.alert{color:#c4361d;font-weight:bold;margin:2pt 0}.foot{color:#50645d;font-size:8pt;margin-top:14pt}' +
+    '</style></head><body>' +
+    '<div class="org">INDIAN OCEAN HYDROPONICS / COCOS</div><h1>Daily greenhouse checklist</h1>' +
+    table_(['Date', 'Time / shift', 'Checked by', 'Air at crop height (°C)'], [[dateText, r.shift, r.by, r.air]]) +
+    (r.alerts || []).map(a => '<p class="alert">' + h_(a) + '</p>').join('') +
+    part('troughs', 'Trough readings & adjustments', table_(
+      ['Trough', 'pH', 'EC (mS/cm)', 'Water (°C)', 'Read at', 'Adjustment / amount', 'Recheck pH', 'Recheck EC', 'Rechecked at'],
+      (r.troughs || []).map(t => [t.name, t.ph, t.ec, t.wt, t.readAt, t.adj, t.rph, t.rec, t.recheckAt]))) +
+    part('tanks', 'Nutrient & water tank levels', table_(['Tank', 'Level (% or L)', 'Top-up / action taken', 'Low stock / follow-up'],
+      (r.tanks || []).map(t => [t.name, t.lvl, t.act, t.low]))) +
+    part('crops', 'Crop counts', table_(['Crop / variety', 'Trough / tray', 'Seeds planted', 'Seedlings transplanted', 'Harvested (count)'],
+      (r.crops || []).map(x => [x.crop, x.loc, x.seeds, x.trans, x.harv]))) +
+    part('sprays', 'Spraying', table_(['Crop / trough', 'Product / reason', 'Rate / amount', 'Applied time / initials', 'WHP (days)', 'Earliest harvest'],
+      (r.sprays || []).map(s => [s.crop, s.prod, s.rate, [s.time, s.init].filter(String).join(' / '), s.whp, s.earliest]))) +
+    part('clean', 'Cleaning', table_(['Done', 'Still required / who / when'], [[c.done, c.todo]])) +
+    part('notes', 'General comments', table_(['What was done / observed', 'Coming up / who / when'], [[n.obs, n.next]])) +
+    '<p class="foot">WHP = withholding period. Submitted from the Greenhouse checks app' +
+    (r.submittedAt ? ' at ' + h_(Utilities.formatDate(new Date(r.submittedAt), Session.getScriptTimeZone(), 'd MMM yyyy HH:mm')) : '') + '.</p>' +
+    '</body></html>';
+}
+
+/** Run once from the editor (choose "authorize" > Run) to approve access and create the PDF folder. */
+function authorize() {
+  SpreadsheetApp.getActiveSpreadsheet();
+  Logger.log('PDF folder: ' + pdfRoot_().getUrl());
+}
