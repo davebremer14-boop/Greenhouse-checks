@@ -109,6 +109,17 @@ h2.v{font-size:24px;margin:0 0 6px}
 #splash h1{margin:0}
 #splash button{min-height:48px;padding:0 28px;border-radius:99px;border:0;background:#fff;color:var(--teal);font:800 17px Archivo,sans-serif;cursor:pointer}
 #splash.out{opacity:0;pointer-events:none}
+.done{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:20px;background:#0b1916cc}
+.done .card{width:min(100%,30rem);max-height:100%;overflow:auto;background:var(--bg);border-radius:16px;padding:24px 20px;text-align:center;box-shadow:0 12px 40px #00000066}
+.done .ok{width:64px;height:64px;margin:0 auto 8px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:34px;font-weight:800;color:#fff;background:var(--teal)}
+.done .ok.q{background:#e0a800}
+.done h2{margin:0 0 4px;font-size:26px}
+.done p{margin:6px 0}
+.done .st{display:inline-block;margin:10px 0;padding:8px 14px;border-radius:10px;background:var(--mint);font-weight:600}
+.done .st.q{background:#fff3cd;color:#5a3d00}
+.done .bl{font-size:14px;color:var(--muted)}
+.done .acts{flex-direction:column;margin-top:16px}
+.done .acts .btn{width:100%}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -165,11 +176,25 @@ h2.v{font-size:24px;margin:0 0 6px}
 <p class="miss" id="miss" role="status"></p>
 </div></div>
 
+<div class="done" id="done" hidden role="dialog" aria-modal="true" aria-labelledby="doneh"><div class="card">
+<div class="ok" id="doneok" aria-hidden="true">✓</div>
+<h2 id="doneh">Entry saved</h2>
+<p id="donewhat"></p>
+<p class="st" id="donest" role="status"></p>
+<p class="bl" id="doneblank"></p>
+<p><a id="donepdf" target="_blank" rel="noopener" hidden>Open the PDF in Drive</a></p>
+<div class="acts">
+<button type="button" class="btn p" data-act="done-new">Start another check</button>
+<button type="button" class="btn" data-act="done-hist">Go to History</button>
+<button type="button" class="btn" data-act="done-close">Back to this entry</button>
+</div>
+</div></div>
+
 <script src="config.js"></script>
 <script>
 {
 const CFG=window.GH_CONFIG||{},LIVE=!!CFG.SCRIPT_URL;
-let syncing=false;
+let syncing=false,doneKey=null;
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad=n=>String(n).padStart(2,'0');
@@ -332,10 +357,27 @@ function paintStatus(){
   p.textContent=d.updated||d.status!=='draft'?st[0]:'Not started';p.className='pill '+st[1];
   $('#dlabel').textContent=cur===TODAY?`Today, ${nice(cur)}`:nice(cur);
   $('#dpick').value=cur;
-  $('#sbtn').textContent=d.status==='synced'?'Synced':d.status==='edited'?'Re-sync changes':'Submit & sync';
+  $('#sbtn').textContent=d.status==='synced'?'Synced ✓':d.status==='edited'?'Re-sync changes':d.status==='queued'?(online()&&!d.err?'Syncing…':'Saved, waiting for signal'):'Submit & sync';
   $('#sbtn').disabled=d.status==='synced'||d.status==='queued';
   if(view==='today')renderEntries();
+  paintDone();
 }
+/* The "Entry saved" screen shown after Submit. It follows the entry until it reaches Drive. */
+function paintDone(){
+  const box=$('#done');if(box.hidden||!doneKey)return;
+  const d=S.days[doneKey];if(!d)return;
+  const q=d.status!=='synced';
+  $('#doneok').className='ok'+(q?' q':'');$('#doneok').textContent=q?'⏳':'✓';
+  $('#doneh').textContent=q?'Entry saved on this phone':'Entry saved and synced';
+  $('#donewhat').textContent=`${nice(d.date)} · Entry ${d.n}${d.shift?' · '+d.shift:''}${d.by?' · '+d.by:''}`;
+  const st=$('#donest');st.className='st'+(q?' q':'');
+  st.textContent=d.status==='synced'?(d.err?`Synced to the Sheet at ${hm(d.syncedAt)}, but the PDF was not saved.`:`Synced to Google Drive at ${hm(d.syncedAt)}.`)
+    :!online()?'No signal. It will sync to Drive by itself when there is reception. Keep the app open, or open it again later.'
+    :d.err?'Couldn’t reach Drive yet. It is safe on this phone and will keep retrying.':'Sending to Google Drive…';
+  const m=missing(d);$('#doneblank').textContent=m.length?'Left blank: '+m.join(', ')+'. You can open this entry later to fill them in and re-sync.':'All parts filled in.';
+  const a=$('#donepdf');a.hidden=!(d.status==='synced'&&d.pdfUrl);if(!a.hidden)a.href=d.pdfUrl;
+}
+function closeDone(){$('#done').hidden=true;doneKey=null}
 function touch(){const d=day();d.updated=new Date().toISOString();if(d.status==='synced'||d.status==='queued')d.status='edited';save()}
 const online=()=>LIVE?navigator.onLine:S.online;
 const ehDate=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
@@ -357,7 +399,7 @@ async function trySync(){
     for(const d of q){
       try{
         const j=await call({record:payload(d)});
-        if(j.n&&j.n!==d.n){const was=d.n;delete S.days[key(d.date,was)];d.n=j.n;S.days[key(d.date,d.n)]=d;if(d.date===cur&&curN===was)curN=d.n}
+        if(j.n&&j.n!==d.n){const was=d.n;delete S.days[key(d.date,was)];d.n=j.n;S.days[key(d.date,d.n)]=d;if(d.date===cur&&curN===was)curN=d.n;if(doneKey===key(d.date,was))doneKey=key(d.date,d.n)}
         if(d.status==='queued'){d.status='synced';d.syncedAt=new Date().toISOString();d.pdfUrl=/^https:\/\//.test(j.pdfUrl||'')?j.pdfUrl:'';d.err=j.pdfError?'PDF not saved: '+j.pdfError:''}
       }catch(e){d.err=String(e&&e.message||e)}
       save();
@@ -402,9 +444,12 @@ document.addEventListener('click',e=>{
   }
   if(a==='submit'){
     if(!d.updated){$('#miss').textContent='Nothing entered yet.';return}
-    const m=missing(d);
-    $('#miss').textContent=m.length?'Saved with these left blank: '+m.join(', ')+'. You can fill them in later and re-sync.':'';d.status='queued';d.err='';d.submittedAt=new Date().toISOString();if(!d.updated)d.updated=d.submittedAt;save();trySync();
+    $('#miss').textContent='';d.status='queued';d.err='';d.submittedAt=new Date().toISOString();save();
+    doneKey=key(d.date,d.n);$('#done').hidden=false;paintStatus();$('[data-act="done-new"]').focus();trySync();
   }
+  if(a==='done-new'){closeDone();curN=Math.max(nextN(cur),...ents(cur).map(x=>x.n+1));day();go('today');return scrollTo(0,0)}
+  if(a==='done-hist'){closeDone();go('hist');return scrollTo(0,0)}
+  if(a==='done-close'){closeDone();return}
   if(a==='reset'){S=seed();save();cur=TODAY;curN=1;$('#offline').checked=false;go('hist')}
 });
 
@@ -458,6 +503,7 @@ $('#offline').checked=!S.online;
 if(LIVE){$('#proto').hidden=true;$('#sampleNote').hidden=true;$('#resetRow').hidden=true}
 addEventListener('online',()=>trySync());
 addEventListener('offline',()=>paintStatus());
+addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#done').hidden)closeDone()});
 setInterval(()=>{if(Object.values(S.days).some(d=>d.status==='queued'))trySync()},60000);
 if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 curN=lastN(cur);go('today');trySync();refreshList();
