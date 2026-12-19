@@ -12,14 +12,15 @@
  * A day can have several entries (Entry 1, 2, ...). Each entry is its own record:
  * re-syncing an entry replaces only that entry's rows and PDF
  * (the old PDF goes to the Drive bin, recoverable for 30 days).
+ * The app can also list entries and fetch one back (History), rebuilt from the Sheet rows.
  * PDFs are filed in My Drive > Greenhouse checklists > yyyy-mm.
  */
 const TOKEN = 'change-me';                    // must match TOKEN in config.js
 const PDF_FOLDER_NAME = 'Greenhouse checklists';
-const SCRIPT_VERSION = 'gh-2';                // shown by doGet, to check which code is live
+const SCRIPT_VERSION = 'gh-3';                // shown by doGet, to check which code is live
 
 const TABS = {
-  Daily:    ['Date','Entry','Shift','Checked by','Air °C','Out of range','N/A parts','Alerts','Submitted','Last synced','PDF'],
+  Daily:    ['Date','Entry','Shift','Checked by','Air °C','Alert count','N/A parts','Alerts','Submitted','Last synced','PDF'],
   Troughs:  ['Date','Entry','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],
   Tanks:    ['Date','Entry','Tank','Level','Action','Follow-up'],
   Crops:    ['Date','Entry','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],
@@ -34,17 +35,33 @@ function doPost(e) {
   try {
     const p = JSON.parse(e.postData.contents);
     if (p.token !== TOKEN) return out_({ ok: false, error: 'bad token' });
+    const lock = LockService.getScriptLock();
+    if (p.action === 'list' || p.action === 'get') {
+      lock.waitLock(25000);
+      try {
+        if (p.action === 'list') return out_({ ok: true, version: SCRIPT_VERSION, records: list_() });
+        const rec = get_(String(p.date), Math.max(1, parseInt(p.n, 10) || 1));
+        return out_(rec ? { ok: true, record: rec } : { ok: false, error: 'not found' });
+      } finally { lock.releaseLock(); }
+    }
     const r = p.record;
     if (!r || !/^\d{4}-\d{2}-\d{2}$/.test(String(r.date))) return out_({ ok: false, error: 'bad record' });
     r.n = Math.max(1, parseInt(r.n, 10) || 1);   // older app versions send no entry number
-    const lock = LockService.getScriptLock();
     lock.waitLock(25000);
     let pdfUrl = '', pdfError = '';
     try {
+      // A new entry from one phone must not overwrite one another phone already saved with the same number.
+      if (r.isNew) {
+        const used = list_().filter(x => x.date === r.date).map(x => x.n);
+        if (used.indexOf(r.n) >= 0) {
+          r.n = Math.max.apply(null, used) + 1;
+          if (r.pdfName) r.pdfName = String(r.pdfName).replace(/_E\d+_/, '_E' + r.n + '_');
+        }
+      }
       try { pdfUrl = savePdf_(r); } catch (err) { pdfError = String(err); }
       upsert_(r, pdfUrl);
     } finally { lock.releaseLock(); }
-    return out_({ ok: true, version: SCRIPT_VERSION, pdfUrl: pdfUrl, pdfError: pdfError });
+    return out_({ ok: true, version: SCRIPT_VERSION, n: r.n, pdfUrl: pdfUrl, pdfError: pdfError });
   } catch (err) {
     return out_({ ok: false, error: String(err) });
   }
@@ -121,6 +138,54 @@ function upsert_(r, pdfUrl) {
   write_('Notes', r, [[
     na.indexOf('clean') >= 0 ? 'N/A' : c.done, na.indexOf('clean') >= 0 ? '' : c.todo,
     na.indexOf('notes') >= 0 ? 'N/A' : n.obs, na.indexOf('notes') >= 0 ? '' : n.next]]);
+}
+
+/* ---------- Reading entries back (History in the app) ---------- */
+
+function iso_(v) { return v instanceof Date ? v.toISOString() : ''; }
+function pdfUrlOf_(formula) { const m = String(formula || '').match(/HYPERLINK\("([^"]+)"/i); return m ? m[1] : ''; }
+
+/** Every entry in the Daily tab, newest first: date, entry number, who, when. */
+function list_() {
+  const sh = sheet_('Daily'), last = sh.getLastRow();
+  if (last < 2) return [];
+  const w = TABS.Daily.length, rng = sh.getRange(2, 1, last - 1, w);
+  const vals = rng.getValues(), shown = rng.getDisplayValues(), forms = rng.getFormulas();
+  return vals.map((v, i) => ({
+    date: key_(v[0]), n: parseInt(v[1], 10) || 1, shift: shown[i][2], by: shown[i][3],
+    alerts: parseInt(v[5], 10) || 0, synced: iso_(v[9]), pdfUrl: pdfUrlOf_(forms[i][10])
+  })).sort((a, b) => (b.date + '#' + ('00' + b.n).slice(-3)).localeCompare(a.date + '#' + ('00' + a.n).slice(-3)));
+}
+
+/** Rows of one tab for one entry, as shown in the Sheet (so 45% stays "45%"), without the Date and Entry columns. */
+function rowsFor_(name, date, n) {
+  const sh = sheet_(name), last = sh.getLastRow();
+  if (last < 2) return [];
+  const rng = sh.getRange(2, 1, last - 1, TABS[name].length), vals = rng.getValues(), shown = rng.getDisplayValues();
+  return shown.filter((r, i) => key_(vals[i][0]) === date && String(vals[i][1] || 1) === String(n)).map(r => r.slice(2));
+}
+
+/** One entry rebuilt from the Sheet, in the shape the app sends. Edits made directly in the Sheet come through too. */
+function get_(date, n) {
+  const sh = sheet_('Daily'), last = sh.getLastRow();
+  if (last < 2) return null;
+  const w = TABS.Daily.length, rng = sh.getRange(2, 1, last - 1, w);
+  const vals = rng.getValues(), shown = rng.getDisplayValues(), forms = rng.getFormulas();
+  const i = vals.findIndex(v => key_(v[0]) === date && String(v[1] || 1) === String(n));
+  if (i < 0) return null;
+  const byName = {}; Object.keys(PART_NAMES).forEach(k => byName[PART_NAMES[k]] = k);
+  const na = String(shown[i][6]).split(',').map(s => byName[s.trim()]).filter(Boolean);
+  const notes = rowsFor_('Notes', date, n)[0] || ['', '', '', ''];
+  return {
+    date: date, n: n, shift: shown[i][2], by: shown[i][3], air: shown[i][4], na: na,
+    submittedAt: iso_(vals[i][8]), synced: iso_(vals[i][9]), pdfUrl: pdfUrlOf_(forms[i][10]),
+    troughs: rowsFor_('Troughs', date, n).map(r => ({ name: r[0], ph: r[1], ec: r[2], wt: r[3], readAt: r[4], adj: r[5], rph: r[6], rec: r[7], recheckAt: r[8] })),
+    tanks: rowsFor_('Tanks', date, n).map(r => ({ name: r[0], lvl: r[1], act: r[2], low: r[3] })),
+    crops: rowsFor_('Crops', date, n).map(r => ({ crop: r[0], loc: r[1], seeds: r[2], trans: r[3], harv: r[4] })),
+    sprays: rowsFor_('Spraying', date, n).map(r => ({ crop: r[0], prod: r[1], rate: r[2], time: r[3], init: r[4], whp: r[5] })),
+    clean: { done: na.indexOf('clean') >= 0 ? '' : notes[0], todo: notes[1] },
+    notes: { obs: na.indexOf('notes') >= 0 ? '' : notes[2], next: notes[3] }
+  };
 }
 
 /* ---------- PDF ---------- */

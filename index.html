@@ -141,10 +141,11 @@ h2.v{font-size:24px;margin:0 0 6px}
 <div id="v-today"><div class="entries" id="entries"></div><form id="form" autocomplete="off"></form></div>
 <div id="v-hist" hidden>
 <h2 class="v">Past days</h2>
-<p class="lede">Tap a day to open, correct and re-sync it.<span id="sampleNote"> The first two days are sample entries.</span></p>
+<p class="lede">Tap an entry to open, correct and re-sync it. Entries saved from other phones are listed too, as long as this phone has had signal recently.<span id="sampleNote"> The first two days are sample entries.</span></p>
+<p class="foot" id="hmsg" role="status"></p>
 <ul class="list" id="hlist"></ul>
-<h2 class="v" style="margin-top:28px">Targets</h2>
-<p class="lede">Readings outside these ranges are highlighted on the checklist.</p>
+<h2 class="v" style="margin-top:28px">Tank alert</h2>
+<p class="lede">Tank levels below this are highlighted on the checklist.</p>
 <div class="set" id="sets"></div>
 <div class="acts" id="resetRow"><button class="btn" data-act="reset">Reset sample data</button></div>
 </div>
@@ -187,7 +188,7 @@ const key=(date,n)=>`${date}#${n}`;
 const blank=(date,n=1)=>({date,n,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
 
 function seed(){
-  const S={days:{},settings:{phLo:5.5,phHi:6.5,ecLo:1.2,ecHi:2.4,tankLow:25},online:true,sample:!LIVE};
+  const S={days:{},settings:{tankLow:25},online:true,sample:!LIVE};
   if(LIVE)return S;
   const mk=(n,o)=>{const d=blank(addDays(TODAY,-n));Object.assign(d,o);d.status='synced';d.updated=d.syncedAt=new Date(Date.now()-n*864e5).toISOString();S.days[key(d.date,1)]=d};
   const T=(ph,ec,wt)=>ph.map((p,i)=>({ph:String(p),ec:String(ec[i]),wt:String(wt[i]),adj:'',rph:'',rec:'',rt:''}));
@@ -216,12 +217,53 @@ let S=load(),cur=TODAY,curN=1,view='today',stab='Daily';
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 const day=()=>S.days[key(cur,curN)]||(S.days[key(cur,curN)]=blank(cur,curN));
 const ents=date=>Object.values(S.days).filter(x=>x.date===date).sort((a,b)=>a.n-b.n);
-const lastN=date=>{const e=ents(date).filter(x=>x.updated);return e.length?e[e.length-1].n:1};
 const byDate=(a,b)=>a.date.localeCompare(b.date)||a.n-b.n;
+/* Entries saved in the Sheet (from any phone). S.remote is the last list fetched, kept for when there is no signal. */
+const remoteFor=date=>(S.remote||[]).filter(r=>r.date===date&&!(S.days[key(r.date,r.n)]||{}).updated);
+const nextN=date=>Math.max(0,...ents(date).filter(x=>x.updated).map(x=>x.n),...(S.remote||[]).filter(r=>r.date===date).map(r=>r.n))+1;
+const lastN=date=>{const e=ents(date).filter(x=>x.updated);return e.length?e[e.length-1].n:nextN(date)};
+async function call(body){
+  const res=await fetch(CFG.SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:CFG.TOKEN,...body})});
+  const j=await res.json();if(!j.ok)throw new Error(j.error||'rejected');return j;
+}
+let listing=null;
+function refreshList(){
+  if(!LIVE||!navigator.onLine)return Promise.resolve();
+  return listing||(listing=call({action:'list'}).then(j=>{
+    S.remote=j.records||[];S.remoteAt=new Date().toISOString();
+    // A blank entry that clashes with one already saved from another phone moves to the next free number.
+    Object.values(S.days).forEach(d=>{if(!d.updated&&S.remote.some(r=>r.date===d.date&&r.n===d.n))delete S.days[key(d.date,d.n)]});
+    save();
+    if(!S.days[key(cur,curN)]){curN=lastN(cur);if(view==='today')return go('today')}
+    if(view==='hist')show('hist');else paintStatus();
+  }).catch(()=>{}).finally(()=>listing=null));
+}
+function fromSheet(r){
+  const d=blank(r.date,r.n),hhmm=t=>{const m=String(t||'').match(/^(\d{1,2}):(\d{2})/);if(!m)return'';const x=parse(r.date);x.setHours(+m[1],+m[2]);return x.toISOString()};
+  Object.assign(d,{shift:r.shift||'',by:r.by||'',air:r.air||'',clean:{done:'',todo:'',...r.clean},notes:{obs:'',next:'',...r.notes}});
+  (r.na||[]).forEach(k=>d.na[k]=true);
+  (r.troughs||[]).forEach(t=>{const i=parseInt(String(t.name).replace(/\D/g,''),10)-1;if(d.troughs[i])Object.assign(d.troughs[i],{ph:t.ph,ec:t.ec,wt:t.wt,pt:hhmm(t.readAt),adj:t.adj,rph:t.rph,rec:t.rec,rt:hhmm(t.recheckAt)})});
+  (r.tanks||[]).forEach(t=>{const k=(TANKS.find(([,n])=>n===t.name)||[])[0];if(k)d.tanks[k]={lvl:t.lvl,act:t.act,low:t.low}});
+  if((r.crops||[]).length)d.crops=r.crops.map(c=>({...crop(),...c}));
+  if((r.sprays||[]).length)d.sprays=r.sprays.map(s=>({...spray(),...s}));
+  Object.assign(d,{status:'synced',syncedAt:r.synced||new Date().toISOString(),updated:r.synced||new Date().toISOString(),submittedAt:r.submittedAt||'',pdfUrl:r.pdfUrl||'',err:''});
+  return d;
+}
+/* Open an entry: from this phone, or fetched from the Sheet when it is not here or was changed elsewhere since. */
+async function openEntry(date,n){
+  const k=key(date,n),loc=S.days[k],rem=(S.remote||[]).find(r=>r.date===date&&r.n===n);
+  const stale=loc&&loc.updated&&loc.status==='synced'&&rem&&rem.synced&&Date.parse(rem.synced)>Date.parse(loc.syncedAt||0)+60000;
+  if(LIVE&&rem&&(!loc||!loc.updated||stale)){
+    $('#hmsg').textContent='Opening from Drive…';
+    try{const j=await call({action:'get',date,n});S.days[k]=fromSheet(j.record);save();$('#hmsg').textContent=''}
+    catch(e){$('#hmsg').textContent=loc&&loc.updated?'':`Couldn't open it from Drive (${e.message}). Try again when there is signal.`;if(!(loc&&loc.updated))return}
+  }
+  cur=date;curN=n;go('today');
+}
 function renderEntries(){
-  const d=day(),list=ents(cur).filter(x=>x.updated||x.n===curN);
-  const lab={draft:'draft',edited:'edited',queued:'waiting',synced:'synced'};
-  $('#entries').innerHTML=list.map(x=>`<button type="button" data-entry="${x.n}" aria-pressed="${x.n===curN}">Entry ${x.n}${x.shift?' · '+esc(x.shift):''}<small>${x.updated?lab[x.status]||'':'new'}</small></button>`).join('')+
+  const d=day(),lab={draft:'draft',edited:'edited',queued:'waiting',synced:'synced'};
+  const list=[...ents(cur).filter(x=>x.updated||x.n===curN).map(x=>({n:x.n,shift:x.shift,tag:x.updated?lab[x.status]||'':'new',here:1})),...remoteFor(cur).filter(r=>r.n!==curN).map(r=>({n:r.n,shift:r.shift,tag:'on Drive'}))].sort((a,b)=>a.n-b.n);
+  $('#entries').innerHTML=list.map(x=>`<button type="button" ${x.here?`data-entry="${x.n}"`:`data-open="${esc(key(cur,x.n))}"`} aria-pressed="${x.n===curN}">Entry ${x.n}${x.shift?' · '+esc(x.shift):''}<small>${esc(x.tag)}</small></button>`).join('')+
     (d.updated?'<button type="button" data-act="new-entry">+ Another check this day</button>':'');
 }
 const getP=(o,p)=>p.split('.').reduce((x,k)=>x?.[k],o);
@@ -264,14 +306,6 @@ function renderForm(){
 const num=v=>{const n=parseFloat(String(v).replace(',','.'));return isNaN(n)?null:n};
 function flags(d){
   const s=S.settings,out=[];
-  d.troughs.forEach((t,i)=>{
-    const rp=num(t.rph),re=num(t.rec);
-    if(rp!=null&&(rp<s.phLo||rp>s.phHi))out.push({k:`troughs.${i}.rph`,m:`T${i+1} recheck pH ${rp} is still out of range`});
-    if(re!=null&&(re<s.ecLo||re>s.ecHi))out.push({k:`troughs.${i}.rec`,m:`T${i+1} recheck EC ${re} is still out of range`});
-    const p=num(t.ph),e=num(t.ec);
-    if(p!=null&&(p<s.phLo||p>s.phHi))out.push({k:`troughs.${i}.ph`,m:`T${i+1} pH ${p} is ${p<s.phLo?'below':'above'} ${p<s.phLo?s.phLo:s.phHi}${t.adj||t.rph?'':'. Note the adjustment and recheck.'}`});
-    if(e!=null&&(e<s.ecLo||e>s.ecHi))out.push({k:`troughs.${i}.ec`,m:`T${i+1} EC ${e} is ${e<s.ecLo?'below':'above'} ${e<s.ecLo?s.ecLo:s.ecHi}${t.adj||t.rec?'':'. Note the adjustment and recheck.'}`});
-  });
   TANKS.forEach(([k,n])=>{const v=d.tanks[k].lvl,l=num(v);if(l!=null&&!/l/i.test(v)&&l<s.tankLow)out.push({k:`tanks.${k}.lvl`,m:`${n} at ${l}%, below ${s.tankLow}%${d.tanks[k].low?'':'. Add a follow-up.'}`})});
   return out;
 }
@@ -306,7 +340,7 @@ function touch(){const d=day();d.updated=new Date().toISOString();if(d.status===
 const online=()=>LIVE?navigator.onLine:S.online;
 const ehDate=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
 function payload(d){
-  return{date:d.date,n:d.n||1,shift:d.shift,by:d.by.trim(),air:d.air,na:Object.keys(d.na).filter(k=>d.na[k]),alerts:flags(d).map(x=>x.m),
+  return{date:d.date,n:d.n||1,isNew:!d.syncedAt,shift:d.shift,by:d.by.trim(),air:d.air,na:Object.keys(d.na).filter(k=>d.na[k]),alerts:flags(d).map(x=>x.m),
     troughs:d.troughs.map((t,i)=>({name:'T'+(i+1),ph:t.ph,ec:t.ec,wt:t.wt,readAt:hm(t.pt),adj:t.adj,rph:t.rph,rec:t.rec,recheckAt:hm(t.rt)})),
     tanks:TANKS.map(([k,n])=>({name:n,lvl:d.tanks[k].lvl,act:d.tanks[k].act,low:d.tanks[k].low})),
     crops:d.crops.filter(c=>c.crop.trim()),
@@ -322,14 +356,13 @@ async function trySync(){
     syncing=true;paintStatus();
     for(const d of q){
       try{
-        const res=await fetch(CFG.SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({token:CFG.TOKEN,record:payload(d)})});
-        const j=await res.json();
-        if(!j.ok)throw new Error(j.error||'rejected');
+        const j=await call({record:payload(d)});
+        if(j.n&&j.n!==d.n){const was=d.n;delete S.days[key(d.date,was)];d.n=j.n;S.days[key(d.date,d.n)]=d;if(d.date===cur&&curN===was)curN=d.n}
         if(d.status==='queued'){d.status='synced';d.syncedAt=new Date().toISOString();d.pdfUrl=/^https:\/\//.test(j.pdfUrl||'')?j.pdfUrl:'';d.err=j.pdfError?'PDF not saved: '+j.pdfError:''}
       }catch(e){d.err=String(e&&e.message||e)}
       save();
     }
-    syncing=false;paintStatus();if(view!=='today')show(view);
+    syncing=false;if(view==='today')renderEntries();paintStatus();if(view!=='today')show(view);refreshList();
     return;
   }
   if(!S.online)return paintStatus();
@@ -351,11 +384,11 @@ document.addEventListener('change',e=>{
 document.addEventListener('click',e=>{
   const b=e.target.closest('[data-act],[data-tab],[data-open],[data-st],[data-entry]');if(!b)return;
   if(b.dataset.tab)return go(b.dataset.tab);
-  if(b.dataset.open){const[dt,n]=b.dataset.open.split('#');cur=dt;curN=+n||1;return go('today')}
+  if(b.dataset.open){const[dt,n]=b.dataset.open.split('#');return openEntry(dt,+n||1)}
   if(b.dataset.entry){curN=+b.dataset.entry;$('#miss').textContent='';return go('today')}
   if(b.dataset.st){stab=b.dataset.st;return renderSheet()}
   const d=day(),a=b.dataset.act,i=+b.dataset.i;
-  if(a==='new-entry'){curN=Math.max(0,...ents(cur).map(x=>x.n))+1;day();$('#miss').textContent='';return go('today')}
+  if(a==='new-entry'){curN=Math.max(nextN(cur),...ents(cur).map(x=>x.n+1));day();$('#miss').textContent='';return go('today')}
   if(a==='prev'||a==='next'){cur=addDays(cur,a==='prev'?-1:1);curN=lastN(cur);return go(view==='today'?'today':view)}
   if(a==='today'){cur=TODAY;curN=lastN(cur);return go('today')}
   if(a==='add-crop'){d.crops.push(crop());touch();renderForm()}
@@ -368,9 +401,9 @@ document.addEventListener('click',e=>{
     d.crops=prev.crops.filter(c=>c.crop).map(c=>({...crop(),crop:c.crop,loc:c.loc}));touch();renderForm();
   }
   if(a==='submit'){
+    if(!d.updated){$('#miss').textContent='Nothing entered yet.';return}
     const m=missing(d);
-    if(m.length){$('#miss').textContent='Still to do: '+m.join(', ')+'. Fill in or mark N/A.';return}
-    $('#miss').textContent='';d.status='queued';d.err='';d.submittedAt=new Date().toISOString();if(!d.updated)d.updated=d.submittedAt;save();trySync();
+    $('#miss').textContent=m.length?'Saved with these left blank: '+m.join(', ')+'. You can fill them in later and re-sync.':'';d.status='queued';d.err='';d.submittedAt=new Date().toISOString();if(!d.updated)d.updated=d.submittedAt;save();trySync();
   }
   if(a==='reset'){S=seed();save();cur=TODAY;curN=1;$('#offline').checked=false;go('hist')}
 });
@@ -380,23 +413,28 @@ function show(v){
   ['today','hist','sheet'].forEach(x=>{$('#v-'+x).hidden=x!==v;document.querySelector(`[data-tab="${x}"]`).setAttribute('aria-selected',x===v)});
   $('#bar').hidden=v!=='today';
   if(v==='today')renderForm();
-  if(v==='hist')renderHist();
+  if(v==='hist'){renderHist();if(!listing)refreshList()}
   if(v==='sheet')renderSheet();
   paintStatus();
 }
 function renderHist(){
   const ds=Object.values(S.days).filter(d=>d.updated).sort((a,b)=>byDate(b,a));
   const lab={draft:'Draft',edited:'Edited, not synced',queued:'Waiting to sync',synced:'Synced'};
-  $('#hlist').innerHTML=ds.length?ds.map(d=>{const n=flags(d).length;return `<li><button data-open="${esc(key(d.date,d.n))}"><b>${esc(nice(d.date))}${ents(d.date).filter(x=>x.updated).length>1?' · Entry '+d.n:''}</b><small>${esc(lab[d.status]||'')}</small><small>${esc(d.shift||'No shift')} · ${esc(d.by||'Not signed')}</small>${n?`<small class="fl">${n} reading${n>1?'s':''} out of range</small>`:'<small>All readings in range</small>'}</button></li>`}).join(''):'<li>No days recorded yet.</li>';
+  const here=ds.map(d=>{const b=missing(d).length,a=flags(d).length;return{date:d.date,n:d.n,shift:d.shift,by:d.by,st:lab[d.status]||'',
+    info:a?`<small class="fl">${a} tank alert${a>1?'s':''}</small>`:b?`<small>${b} part${b>1?'s':''} left blank</small>`:'<small>All parts filled in</small>'}});
+  const away=(S.remote||[]).filter(r=>!(S.days[key(r.date,r.n)]||{}).updated).map(r=>({date:r.date,n:r.n,shift:r.shift,by:r.by,st:'On Drive, from another phone',
+    info:r.alerts?`<small class="fl">${r.alerts} alert${r.alerts>1?'s':''}</small>`:'<small>Tap to open and edit</small>'}));
+  const all=[...here,...away].sort((a,b)=>byDate(b,a)),count=dt=>all.filter(x=>x.date===dt).length;
+  $('#hlist').innerHTML=all.length?all.map(x=>`<li><button data-open="${esc(key(x.date,x.n))}"><b>${esc(nice(x.date))}${count(x.date)>1||x.n>1?' · Entry '+x.n:''}</b><small>${esc(x.st)}</small><small>${esc(x.shift||'No shift')} · ${esc(x.by||'Not signed')}</small>${x.info}</button></li>`).join(''):'<li>No days recorded yet.</li>';
   const s=S.settings;
-  $('#sets').innerHTML=[['phLo','pH low'],['phHi','pH high'],['ecLo','EC low (mS/cm)'],['ecHi','EC high (mS/cm)'],['tankLow','Tank low (%)']].map(([k,l])=>`<label><span>${l}</span><input data-s="${k}" inputmode="decimal" value="${esc(s[k])}"></label>`).join('')+'<p class="foot" style="grid-column:1/-1;margin:0">Sample targets; set your own.</p>';
+  $('#sets').innerHTML=[['tankLow','Tank low (%)']].map(([k,l])=>`<label><span>${l}</span><input data-s="${k}" inputmode="decimal" value="${esc(s[k])}"></label>`).join('');
 }
 function sheets(){
   const ds=Object.values(S.days).filter(d=>d.updated).sort(byDate);
   const st=d=>({draft:'Draft (not sent)',edited:'Edited (not sent)',queued:'Queued',synced:'Synced'})[d.status];
   const whp=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
   return{
-    Daily:[['Date','Entry','Shift','Checked by','Air °C','Out of range','N/A parts','Status'],...ds.map(d=>[d.date,d.n,d.shift,d.by,d.air,flags(d).length,Object.keys(d.na).filter(k=>d.na[k]).join(', '),st(d)])],
+    Daily:[['Date','Entry','Shift','Checked by','Air °C','Alert count','N/A parts','Status'],...ds.map(d=>[d.date,d.n,d.shift,d.by,d.air,flags(d).length,Object.keys(d.na).filter(k=>d.na[k]).join(', '),st(d)])],
     Troughs:[['Date','Entry','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],...ds.flatMap(d=>d.na.troughs?[]:d.troughs.map((t,i)=>[d.date,d.n,'T'+(i+1),t.ph,t.ec,t.wt,hm(t.pt),t.adj,t.rph,t.rec,hm(t.rt)]))],
     Tanks:[['Date','Entry','Tank','Level','Action','Follow-up'],...ds.flatMap(d=>d.na.tanks?[]:TANKS.map(([k,n])=>[d.date,d.n,n,d.tanks[k].lvl,d.tanks[k].act,d.tanks[k].low]))],
     Crops:[['Date','Entry','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],...ds.flatMap(d=>d.na.crops?[]:d.crops.filter(c=>c.crop).map(c=>[d.date,d.n,c.crop,c.loc,c.seeds,c.trans,c.harv]))],
@@ -422,7 +460,7 @@ addEventListener('online',()=>trySync());
 addEventListener('offline',()=>paintStatus());
 setInterval(()=>{if(Object.values(S.days).some(d=>d.status==='queued'))trySync()},60000);
 if(LIVE&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-curN=lastN(cur);go('today');trySync();
+curN=lastN(cur);go('today');trySync();refreshList();
 }
 </script>
 </body>
