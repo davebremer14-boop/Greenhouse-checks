@@ -55,7 +55,14 @@ input.off{border-color:var(--warn);background:var(--warnbg);color:var(--warn);fo
 .tg .w{grid-column:2/-1}
 .th{font-size:13px;font-weight:600;color:var(--muted);padding-top:0}
 .th .w,.th .r{display:none}
-@media(min-width:760px){.tg{grid-template-columns:3.6em repeat(3,minmax(0,5.5em)) minmax(0,4.5em) minmax(0,2fr) repeat(2,minmax(0,5.5em)) minmax(0,4.5em);border:0;padding:3px 0}.tg .w,.tg .r1{grid-column:auto}.th .w,.th .r{display:block}.tg input::placeholder{color:transparent}}
+.adj{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.adj .pp{display:flex;gap:4px;align-items:center}
+.tog{min-height:44px;padding:0 14px;border-radius:99px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:600 14px Archivo,sans-serif;cursor:pointer;white-space:nowrap}
+.tog[aria-pressed=true]{background:var(--teal);border-color:var(--teal);color:#fff}
+.tog[aria-pressed=true]::before{content:"✓ "}
+.adj select{width:auto;min-width:5.8em}
+.adj .oth{flex:1 1 9rem;width:auto}
+@media(min-width:760px){.tg{grid-template-columns:3.6em repeat(3,minmax(0,5.5em)) minmax(0,4.5em) minmax(0,3fr) repeat(2,minmax(0,5.5em)) minmax(0,4.5em);border:0;padding:3px 0}.tg .w,.tg .r1{grid-column:auto}.th .w,.th .r{display:block}.tg input::placeholder{color:transparent}}
 .alerts{display:grid;gap:6px;margin-top:10px}
 .alerts p{margin:0;padding:8px 12px;border-radius:8px;background:var(--warnbg);color:var(--warn);font-size:14px;font-weight:600}
 .row{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr));padding:10px 0;border-bottom:1px solid var(--line)}
@@ -210,7 +217,7 @@ const PARTS=[['troughs','Trough readings & adjustments'],['tanks','Nutrient & wa
 const crop=()=>({crop:'',loc:'',seeds:'',trans:'',harv:''});
 const spray=()=>({crop:'',prod:'',rate:'',time:'',init:'',whp:''});
 const key=(date,n)=>`${date}#${n}`;
-const blank=(date,n=1)=>({date,n,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
+const blank=(date,n=1)=>({date,n,shift:'',by:'',air:'',troughs:Array.from({length:6},()=>({ph:'',ec:'',wt:'',adj:'',paOn:false,pa:'',pbOn:false,pb:'',rph:'',rec:'',rt:''})),tanks:Object.fromEntries(TANKS.map(([k])=>[k,{lvl:'',act:'',low:''}])),crops:[crop()],sprays:[spray()],clean:{done:'',todo:''},notes:{obs:'',next:''},na:{},status:'draft',syncedAt:'',updated:''});
 
 function seed(){
   const S={days:{},settings:{tankLow:25},online:true,sample:!LIVE};
@@ -227,7 +234,7 @@ function seed(){
     clean:{done:'Wiped propagation benches, cleared T2 filter',todo:'Flush T6 lines, KM, Friday'},
     notes:{obs:'Some tip burn on T3 lettuce',next:'Seed tray order due Thursday'}});
   const t2=T([6.0,6.0,6.2,6.1,5.9,6.3],[1.7,1.8,1.7,1.9,1.1,1.8],[25.0,25.2,25.4,25.3,25.1,25.2]);
-  t2.forEach((t,i)=>t.pt=at(1,8,20+i*2));t2[4].adj='Part A + B 200 mL each';Object.assign(t2[4],{rph:'5.9',rec:'1.5',rt:at(1,9,10)});
+  t2.forEach((t,i)=>t.pt=at(1,8,20+i*2));Object.assign(t2[4],{paOn:true,pa:'20',pbOn:true,pb:'20'});Object.assign(t2[4],{rph:'5.9',rec:'1.5',rt:at(1,9,10)});
   mk(1,{shift:'AM',by:'J. Lee',air:'30',troughs:t2,
     tanks:{A:{lvl:'22%',act:'',low:'Order Part A'},B:{lvl:'40%',act:'',low:''},W:{lvl:'75%',act:'Topped up 200 L',low:''}},
     crops:[{crop:'Cos lettuce',loc:'T1',seeds:'',trans:'',harv:'20'},{crop:'Bok choy',loc:'T2',seeds:'',trans:'',harv:'9'},{crop:'Basil',loc:'Tray 3',seeds:'',trans:'',harv:''},{crop:'Cherry tomato',loc:'T5',seeds:'',trans:'',harv:'41'}],
@@ -267,7 +274,7 @@ function fromSheet(r){
   const d=blank(r.date,r.n),hhmm=t=>{const m=String(t||'').match(/^(\d{1,2}):(\d{2})/);if(!m)return'';const x=parse(r.date);x.setHours(+m[1],+m[2]);return x.toISOString()};
   Object.assign(d,{shift:r.shift||'',by:r.by||'',air:r.air||'',clean:{done:'',todo:'',...r.clean},notes:{obs:'',next:'',...r.notes}});
   (r.na||[]).forEach(k=>d.na[k]=true);
-  (r.troughs||[]).forEach(t=>{const i=parseInt(String(t.name).replace(/\D/g,''),10)-1;if(d.troughs[i])Object.assign(d.troughs[i],{ph:t.ph,ec:t.ec,wt:t.wt,pt:hhmm(t.readAt),adj:t.adj,rph:t.rph,rec:t.rec,rt:hhmm(t.recheckAt)})});
+  (r.troughs||[]).forEach(t=>{const i=parseInt(String(t.name).replace(/\D/g,''),10)-1;if(d.troughs[i])Object.assign(d.troughs[i],{ph:t.ph,ec:t.ec,wt:t.wt,pt:hhmm(t.readAt),...splitAdj(t.adj),rph:t.rph,rec:t.rec,rt:hhmm(t.recheckAt)})});
   (r.tanks||[]).forEach(t=>{const k=(TANKS.find(([,n])=>n===t.name)||[])[0];if(k)d.tanks[k]={lvl:t.lvl,act:t.act,low:t.low}});
   if((r.crops||[]).length)d.crops=r.crops.map(c=>({...crop(),...c}));
   if((r.sprays||[]).length)d.sprays=r.sprays.map(s=>({...spray(),...s}));
@@ -291,6 +298,12 @@ function renderEntries(){
   $('#entries').innerHTML=list.map(x=>`<button type="button" ${x.here?`data-entry="${x.n}"`:`data-open="${esc(key(cur,x.n))}"`} aria-pressed="${x.n===curN}">Entry ${x.n}${x.shift?' · '+esc(x.shift):''}<small>${esc(x.tag)}</small></button>`).join('')+
     (d.updated?'<button type="button" data-act="new-entry">+ Another check this day</button>':'');
 }
+const LIT=Array.from({length:200},(_,k)=>k+1);
+const litres=v=>`<option value="">Litres…</option>`+LIT.map(n=>`<option value="${n}" ${String(v)===String(n)?'selected':''}>${n} L</option>`).join('');
+/* Adjustment text for the Sheet and PDF, e.g. "Part A 20 L, Part B 15 L, pH down 15 mL". */
+const adjText=t=>[t.paOn&&`Part A ${t.pa?t.pa+' L':'(amount not set)'}`,t.pbOn&&`Part B ${t.pb?t.pb+' L':'(amount not set)'}`,(t.adj||'').trim()].filter(Boolean).join(', ');
+const PART_RE=/^Part ([AB]) (?:(\d+) L|\(amount not set\))$/;
+function splitAdj(s){const o={paOn:false,pa:'',pbOn:false,pb:'',adj:''},rest=[];String(s||'').split(',').map(x=>x.trim()).filter(Boolean).forEach(x=>{const m=x.match(PART_RE);if(m){const q=m[1].toLowerCase();o['p'+q+'On']=true;o['p'+q]=m[2]||''}else rest.push(x)});o.adj=rest.join(', ');return o}
 const getP=(o,p)=>p.split('.').reduce((x,k)=>x?.[k],o);
 const setP=(o,p,v)=>{const k=p.split('.');const last=k.pop();k.reduce((x,j)=>x[j],o)[last]=v};
 
@@ -309,7 +322,7 @@ function renderForm(){
       <input data-k="troughs.${i}.ec" data-r="ec" inputmode="decimal" aria-label="T${i+1} EC" value="${esc(t.ec)}">
       <input data-k="troughs.${i}.wt" inputmode="decimal" aria-label="T${i+1} water temperature" value="${esc(t.wt)}">
       <output data-pt="${i}" aria-label="T${i+1} reading time"></output>
-      <input class="w" data-k="troughs.${i}.adj" placeholder="Adjustment / amount" aria-label="T${i+1} adjustment" value="${esc(t.adj)}">
+      <div class="w adj">${['a','b'].map(q=>`<span class="pp"><button type="button" class="tog" data-act="tog" data-i="${i}" data-p="${q}" aria-pressed="${!!t['p'+q+'On']}">Part ${q.toUpperCase()}</button><select data-k="troughs.${i}.p${q}" aria-label="T${i+1} Part ${q.toUpperCase()} litres" ${t['p'+q+'On']?'':'hidden'}>${litres(t['p'+q])}</select></span>`).join('')}<input class="oth" data-k="troughs.${i}.adj" placeholder="Other (e.g. pH down 15 mL)" aria-label="T${i+1} other adjustment" value="${esc(t.adj)}"></div>
       <input class="r1" data-k="troughs.${i}.rph" data-r="ph" inputmode="decimal" placeholder="Re pH" aria-label="T${i+1} recheck pH" value="${esc(t.rph)}">
       <input data-k="troughs.${i}.rec" data-r="ec" inputmode="decimal" placeholder="Re EC" aria-label="T${i+1} recheck EC" value="${esc(t.rec)}">
       <output data-rt="${i}" aria-label="T${i+1} recheck time"></output></div>`).join('')+`<div class="alerts" id="alerts"></div>`;
@@ -383,7 +396,7 @@ const online=()=>LIVE?navigator.onLine:S.online;
 const ehDate=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
 function payload(d){
   return{date:d.date,n:d.n||1,isNew:!d.syncedAt,shift:d.shift,by:d.by.trim(),air:d.air,na:Object.keys(d.na).filter(k=>d.na[k]),alerts:flags(d).map(x=>x.m),
-    troughs:d.troughs.map((t,i)=>({name:'T'+(i+1),ph:t.ph,ec:t.ec,wt:t.wt,readAt:hm(t.pt),adj:t.adj,rph:t.rph,rec:t.rec,recheckAt:hm(t.rt)})),
+    troughs:d.troughs.map((t,i)=>({name:'T'+(i+1),ph:t.ph,ec:t.ec,wt:t.wt,readAt:hm(t.pt),adj:adjText(t),rph:t.rph,rec:t.rec,recheckAt:hm(t.rt)})),
     tanks:TANKS.map(([k,n])=>({name:n,lvl:d.tanks[k].lvl,act:d.tanks[k].act,low:d.tanks[k].low})),
     crops:d.crops.filter(c=>c.crop.trim()),
     sprays:d.sprays.filter(s=>s.prod.trim()).map(s=>({...s,earliest:ehDate(d,s)})),
@@ -433,6 +446,7 @@ document.addEventListener('click',e=>{
   if(a==='new-entry'){curN=Math.max(nextN(cur),...ents(cur).map(x=>x.n+1));day();$('#miss').textContent='';return go('today')}
   if(a==='prev'||a==='next'){cur=addDays(cur,a==='prev'?-1:1);curN=lastN(cur);return go(view==='today'?'today':view)}
   if(a==='today'){cur=TODAY;curN=lastN(cur);return go('today')}
+  if(a==='tog'){const t=d.troughs[i],q=b.dataset.p,on=!t['p'+q+'On'],s=b.nextElementSibling;t['p'+q+'On']=on;if(!on)t['p'+q]='';b.setAttribute('aria-pressed',on);s.hidden=!on;if(!on)s.value='';touch();live();if(on){s.focus();try{s.showPicker()}catch(e){}}return}
   if(a==='add-crop'){d.crops.push(crop());touch();renderForm()}
   if(a==='del-crop'){d.crops.splice(i,1);if(!d.crops.length)d.crops.push(crop());touch();renderForm()}
   if(a==='add-spray'){d.sprays.push(spray());touch();renderForm()}
@@ -480,7 +494,7 @@ function sheets(){
   const whp=(d,s)=>{const w=parseInt(s.whp,10);return isNaN(w)?'':addDays(d.date,w)};
   return{
     Daily:[['Date','Entry','Shift','Checked by','Air °C','Alert count','N/A parts','Status'],...ds.map(d=>[d.date,d.n,d.shift,d.by,d.air,flags(d).length,Object.keys(d.na).filter(k=>d.na[k]).join(', '),st(d)])],
-    Troughs:[['Date','Entry','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],...ds.flatMap(d=>d.na.troughs?[]:d.troughs.map((t,i)=>[d.date,d.n,'T'+(i+1),t.ph,t.ec,t.wt,hm(t.pt),t.adj,t.rph,t.rec,hm(t.rt)]))],
+    Troughs:[['Date','Entry','Trough','pH','EC','Water °C','Read at','Adjustment','Recheck pH','Recheck EC','Rechecked at'],...ds.flatMap(d=>d.na.troughs?[]:d.troughs.map((t,i)=>[d.date,d.n,'T'+(i+1),t.ph,t.ec,t.wt,hm(t.pt),adjText(t),t.rph,t.rec,hm(t.rt)]))],
     Tanks:[['Date','Entry','Tank','Level','Action','Follow-up'],...ds.flatMap(d=>d.na.tanks?[]:TANKS.map(([k,n])=>[d.date,d.n,n,d.tanks[k].lvl,d.tanks[k].act,d.tanks[k].low]))],
     Crops:[['Date','Entry','Crop / variety','Trough / tray','Seeds','Transplanted','Harvested'],...ds.flatMap(d=>d.na.crops?[]:d.crops.filter(c=>c.crop).map(c=>[d.date,d.n,c.crop,c.loc,c.seeds,c.trans,c.harv]))],
     Spraying:[['Date','Entry','Crop / trough','Product / reason','Rate','Time','Initials','WHP days','Earliest harvest'],...ds.flatMap(d=>d.na.sprays?[]:d.sprays.filter(s=>s.prod).map(s=>[d.date,d.n,s.crop,s.prod,s.rate,s.time,s.init,s.whp,whp(d,s)]))],

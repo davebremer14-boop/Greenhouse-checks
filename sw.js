@@ -1,6 +1,6 @@
 // Offline support: keeps the app's own files on the phone.
 // Bump CACHE (gh-v2, gh-v3 ...) after changing any file so phones pick up the update.
-const CACHE = 'gh-v4';
+const CACHE = 'gh-v5';
 const FILES = ['./', 'index.html', 'config.js', 'splash.png', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', e => {
